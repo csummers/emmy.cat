@@ -7,11 +7,11 @@ import {clamp,lerp} from './sim.js';
 // rolled up. legs: [hip, knee, splay], front left, front right, back left, back right. head: where it
 // rests; face: [turn, nod, tilt]. tail: [lift, curl, droop, sweep].
 export const POSES={
-  curled:{h:.19,at:[.278,0],roll:-1.5,coil:3.6,head:[-.2,.255,.27],face:[-2.5,.12,-.25],ear:.2,
+  curled:{h:.135,at:[.278,0],roll:-1.5,coil:3.6,head:[-.2,.255,.27],face:[-2.5,.12,-.25],ear:.2,
     legs:[[.7,-2.1,.05],[.4,-1.9,.05],[-1.9,2.3,.1],[-1.7,2.4,.1]],tail:[4.8,2.3,.45,0]},
-  stretched:{h:.185,at:[0,0],roll:-1.5,coil:-.62,st:1.2,head:[.17,.24,.73],face:[-.75,.05,-1],ear:.2,
+  stretched:{h:.125,at:[0,0],roll:-1.5,coil:-.62,st:1.2,head:[.17,.24,.73],face:[-.75,.05,-1],ear:.2,
     legs:[[-1.3,.1,.05],[-1.05,-.05,.05],[.75,.1,.05],[.5,.3,.05]],tail:[2.75,.9,.2,.05]},
-  upside:{h:.215,at:[0,0],roll:3.05,coil:.35,tw:.55,st:1.08,head:[.05,.255,.7],face:[.35,-.35,2.75],ear:1.15,blep:true,
+  upside:{h:.175,at:[0,0],roll:3.05,coil:.35,tw:.55,st:1.08,head:[.05,.255,.7],face:[.35,-.35,2.75],ear:1.15,blep:true,
     legs:[[-.55,-1.75,.25],[-.25,-1.95,.3],[-.65,1.35,.55],[-.35,1.05,.6]],tail:[3.0,.7,.1,.9]},
 };
 

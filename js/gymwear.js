@@ -70,7 +70,7 @@ export function gymwear({body,head,legs,spined,loft,rows},gold) {
   legs.forEach(({hip,knee},i)=>{
     if(i<2) {
       const g=new Geo();
-      terry(g,a=>[Math.sin(a)*.049,-.142,Math.cos(a)*.049+.002],.03,.016,gold);
+      terry(g,a=>[Math.sin(a)*.034,-.142,Math.cos(a)*.034+.002],.03,.015,gold);
       put(knee,mesh(g,lit2));
       return;
     }
@@ -84,7 +84,7 @@ export function gymwear({body,head,legs,spined,loft,rows},gold) {
       put(upper?hip:knee,new T.Mesh(g,mat));
     }
     const g=new Geo();
-    terry(g,a=>[Math.sin(a)*.047,-.148,Math.cos(a)*.047],.011,.018,true);
+    terry(g,a=>[Math.sin(a)*.037,-.148,Math.cos(a)*.037],.011,.015,true);
     put(knee,mesh(g,lit2));
   });
   const band=new Geo();
