@@ -1,6 +1,6 @@
 // The shooter half: a camera that trots along behind Emmy, a crosshair, and a great many hairballs.
 import { T, Geo, mesh, see } from './gfx.js';
-import { PHY, clamp, lerp, wrap } from './sim.js';
+import { PHY, clamp, lerp, wrap, nook } from './sim.js';
 const HALF = Math.PI / 2, CLIP = 6;
 
 function furball() { const g = new Geo(), c = ['#7d7263', '#5d5347', '#94897a', '#3a322b']; g.ball(0, 0, 0, 0.115, '#6d6254', 8, 1, 0.92, 1.12); for (let i = 0; i < 34; i++) { const a = i * 2.4, y = 1 - (i + 0.5) / 17, r = Math.sqrt(Math.max(0, 1 - y * y)); g.cone(Math.cos(a) * r * 0.1, y * 0.1 - 0.05, Math.sin(a) * r * 0.1, 0.022, 0.13, c[i % 4], 4, Math.acos(y) * Math.sin(a) + 0.4, 0, -Math.acos(y) * Math.cos(a) + 0.3); } g.ball(0.05, 0.06, 0.06, 0.025, '#d3182f', 6); return g; }
@@ -21,14 +21,14 @@ export function makePov({ canvas, $, audio, world, touchy }) {
         L.yaw=sim.arena.yaw; L.pitch=sim.arena.gym?-.26:-.38; F.lift=0; L.roll=L.dip=L.dipV=0; F.fresh=true;
         return;
       }
-      const n = sim.next, s = Math.sign(sim.dx(n.th, n.y)) || 1; L.yaw = s * (HALF + 0.34); L.pitch = .16; L.roll = 0; L.dip = L.dipV = 0; F.fresh = true; },
+      const n = sim.next, s = Math.sign(sim.dx(n.th, n.y)) || 1; L.yaw = s * (HALF + 0.78); L.pitch = .1; L.roll = 0; L.dip = L.dipV = 0; F.fresh = true; },
     turn(dx, dy) { L.yaw = wrap(L.yaw - dx); L.pitch = clamp(L.pitch - dy, -1.05, 1.1); if (Math.abs(dx) + Math.abs(dy) > 0.0004) L.quiet = 0; },
     lock() { if (touchy()) return; try { const p = canvas.requestPointerLock?.(); p?.catch?.(() => {}); } catch { /* then the cursor does the looking */ } },
     free() { if (document.pointerLockElement) document.exitPointerLock(); },
     cursor(x, y) { mx = x; my = y; }, fire(v, at) { if(v) aimTime=1.15; held = v && !at; if (v) { once = true; tap = at || null; } }, groom() { if (ammo < CLIP && lick <= 0) { lick = 0.95; audio.fx('lick'); } },
     // forward and sideways on the keys become left or right round the tree
     steer(f, st, sim) {
-      const a = L.yaw; let x = f * Math.sin(a) * 1.9 - st * Math.cos(a); const c = sim.cat;
+      const a = L.yaw; let x = f * Math.sin(a) * 1.9 - st * Math.cos(a) * 1.7; const c = sim.cat;
       if (Math.abs(x) < 0.35 && Math.abs(st) > 0.3) x = -st * (Math.sign(Math.cos(a)) || 1) * 0.6; // strafing always does something
       x = clamp(x, -1, 1) * 0.86;
       if (c.pad && !c.pad.ring) { const o = -sim.dx(c.pad.th, c.pad.y), left = c.pad.w - Math.sign(x || c.vx || 1) * o; if (left < 0.55 && x) x *= 0.62; } // tiptoes where the branch runs out
@@ -47,7 +47,7 @@ export function makePov({ canvas, $, audio, world, touchy }) {
       const sign = moving || back || !c.pad ? Math.sign(Math.sin(L.yaw))||1 : side;
       const ahead = sim.main[sim.main.indexOf(n)+1];
       const extra = ahead && !ahead.ring ? clamp(ahead.y-n.y,0,2.6)*.28 : 0;
-      const target = sign*(HALF+clamp(.32+d*.035,.34,.7));
+      const target = sign*(HALF+clamp(.72+d*.035,.74,1.02)); // from outside, looking in: branches and baubles crowd the edge of the tree
       L.yaw=wrap(L.yaw+wrap(target-L.yaw)*k);
       L.pitch += (clamp(Math.atan2(up+extra-.8,d+5),-.14,.38)-L.pitch)*k;
     },
@@ -62,7 +62,7 @@ export function makePov({ canvas, $, audio, world, touchy }) {
       hot = c.state === 'play' ? sim.sight(P, O, touchy() ? 0.11 : 0.06, past + 0.25, past + 21, N) : null;
       if (lick > 0 || c.state !== 'play') { once = false; tap = null; return false; } if (!(held || once) || cool > 0 || c.stun > 0) return false; once = false;
       if (ammo <= 0) { this.groom(); return false; }
-      if (hot) B.set(hot.x, hot.y, hot.z); else { let q = past + 1; for (; q < past + 18; q += 0.4) { B.copy(O).multiplyScalar(q).add(P); if (B.y < 0.2 || (B.y < sim.H && Math.hypot(B.x, B.z) < sim.R(B.y) - 0.2)) break; } }
+      if (hot) B.set(hot.x, hot.y, hot.z); else { let q = past + 1; for (; q < past + 18; q += 0.4) { B.copy(O).multiplyScalar(q).add(P); if (B.y < 0.2 || (B.y < sim.H && Math.hypot(B.x, B.z) < sim.R(B.y) - 0.2 - nook(sim.R(B.y)))) break; } }
       B.sub(N); const d = B.length(), t = d / 32; if (hot) { B.x += (hot.vx || 0) * t; B.z += (hot.vz || 0) * t; } B.y += 4.5 * t * t; B.normalize();
       sim.spit(N.x, N.y, N.z, B.x, B.y, B.z); if (!sim.maximum) ammo--; cool = sim.maximum ? .105 : .2; L.kick = 1; L.quiet = Math.min(L.quiet, 0.2); tap = null; audio.fx('ptoo'); if (!ammo) { lick = 1.05; setTimeout(() => audio.fx('lick'), 160); } return true;
     },
@@ -93,13 +93,21 @@ export function makePov({ canvas, $, audio, world, touchy }) {
       const down = s === 'tumble' || s === 'over', want = down ? Math.max(y, 0) : y - (on ? sag : 0), k = v => 1 - Math.exp(-dt * v);
       wobble = down ? Math.min(1, wobble + dt * 2.2) : 0; const w = wobble * wobble * (3 - 2 * wobble);
       if (F.fresh || Math.abs(want - F.y) > 9) { F.th = th; F.y = want; F.r = r; F.fresh = false; } F.th += wrap(th - F.th) * k(20); F.y += (want - F.y) * k(down ? 9 : want < F.y ? 15 : 17); F.r += (r - F.r) * k(8);
-      F.d += ((this.aiming ? (tall?4.5:3.8) : (tall?5.65:4.85)) + (c.gliding?.85:c.flip>0?.6:0) + (c.zoom > 0 ? 0.4 : 0) + w * 3.4 - F.d) * k(6);
+      F.d += ((this.aiming ? (tall?3.9:3.1) : (tall?4.6:3.6)) + (c.gliding?.85:c.flip>0?.6:0) + (c.zoom > 0 ? 0.4 : 0) + w * 3.4 - F.d) * k(6);
       let yaw = L.yaw, pitch = L.pitch; if (w) { yaw += wrap(Math.PI - yaw) * w; pitch = lerp(pitch, -0.12, w); } // when she falls, step back and watch
-      const a = F.th + yaw, cp = Math.cos(pitch), rx = -Math.cos(a), rz = Math.sin(a), sh = clamp(Math.sin(yaw) * 1.5, -1, 1) * (tall ? 0.3 : 0.5) * (1 - w), up = (tall ? 2.1 : 1.55) + L.dip * 0.5;
+      const a = F.th + yaw, cp = Math.cos(pitch), rx = -Math.cos(a), rz = Math.sin(a), sh = clamp(Math.sin(yaw) * 1.5, -1, 1) * (tall ? 0.3 : 0.5) * (1 - w), up = (tall ? 1.8 : 1.16) + L.dip * 0.5;
       const R = F.r + 0.1, X = Math.sin(F.th) * R + rx * sh - Math.sin(a) * cp * F.d, Y = Math.max(0.4, F.y + up - Math.sin(pitch) * F.d), W = Math.cos(F.th) * R + rz * sh - Math.cos(a) * cp * F.d;
-      main.position.set(X, Y, W); const deep = sim.R(clamp(Y, 0, sim.H)) + 0.9 - Math.hypot(X, W); see.inside = Y < sim.H + 0.6 ? clamp(deep / 0.9, 0, 1) : 0; // backed into the tree? then the tree politely gets out of the way
+      E.set(pitch + L.kick * 0.012, a + Math.PI, 0); main.quaternion.setFromEuler(E); main.position.set(X, Y, W);
+      // the stick leans into the tree? swing round her, at the same distance, to where the air is
+      const free = Y < sim.H + 1.5 ? sim.R(clamp(Y, 0, sim.H)) + 1.5 : 0;
+      if (Math.hypot(X, W) < free) {
+        B.set(0, 0, -F.d).applyQuaternion(main.quaternion).add(main.position); let x = X, z = W; const flat = Math.hypot(X - B.x, W - B.z) || 1;
+        for (let i = 0; i < 4; i++) { const away = Math.hypot(x, z) || 1, room = Math.min(free - away, 3.4); if (room <= 0) break; x *= 1 + room * 0.9 / away; z *= 1 + room * 0.9 / away; const f = flat / (Math.hypot(x - B.x, z - B.z) || 1); x = B.x + (x - B.x) * f; z = B.z + (z - B.z) * f; }
+        main.position.set(x, Y, z); main.lookAt(B); main.rotateX(L.kick * 0.012);
+      }
+      const deep = sim.R(clamp(Y, 0, sim.H)) + 0.9 - Math.hypot(main.position.x, main.position.z); see.inside = Y < sim.H + 0.6 ? clamp(deep / 0.9, 0, 1) : 0; // backed into the tree? then the tree politely gets out of the way
       L.roll *= Math.exp(-dt * 6); const roll = clamp(L.roll, -0.3, 0.3) + (c.gliding ? Math.sin(t * 5) * 0.015 : 0) + (c.stun > 0 ? Math.sin(t * 30) * 0.025 : 0);
-      E.set(pitch + L.kick * 0.012, a + Math.PI, 0); main.quaternion.setFromEuler(E).multiply(Qr.setFromAxisAngle(Z, roll)); return main;
+      main.quaternion.multiply(Qr.setFromAxisAngle(Z, roll)); return main;
     },
     fur(sim, t) { balls.forEach((m, i) => { const b = sim.balls[i]; m.visible = !!b; if (b) { m.position.set(b.x, b.y, b.z); m.rotation.set(t * 9 + i, t * 7, 0); } }); },
     onLock(v) { locked = v; },

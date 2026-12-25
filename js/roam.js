@@ -189,7 +189,7 @@ export class Arena {
     s.roaming=false;
     const th=atBase?c.th:0;
     Object.assign(c,{th,r:s.R(0)+.45,y:0,vx:0,vy:0,charge:0,gliding:false,flip:0,
-      face:1,coy:0,buf:0,held:false,free:false,jumps:1,pad:s.pads[0],safeY:0,last:null});
+      face:1,coy:0,buf:0,held:false,free:false,jumps:1,pad:s.pads[0],safeY:0,last:null,in:0});
     s.prog=0;
     s.emit('toTree');
   }

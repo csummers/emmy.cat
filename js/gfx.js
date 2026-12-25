@@ -67,12 +67,21 @@ export class Geo {
 export const see = { value: new T.Vector4(0, 0, -1, -1), inside: 0 };
 // which way is up from the camera, and how far down her feet are: whatever she stands on stays solid
 export const feetAt = { value: new T.Vector4(0, 1, 0, 99) };
+// how close to her a thing may be and stay solid: the branch under her feet does, in mid-air nothing should
+export const edge = { value: 0.32 }, leafEdge = { value: 0.02 };
 const SEE = full => `
-  if (uSee.w > -0.5) { float sz = vViewPosition.z, se = -uSee.z; if (sz < se - 0.32) {
-    float sd = length(vViewPosition.xy / -max(sz, 0.01) - uSee.xy / se) * se, sa = max(1.0 - smoothstep(0.66, 1.27, sd), max(1.0 - smoothstep(0.7, 1.7, sz), ${full?'uSee.w':'0.0'})) * smoothstep(0.32, 0.6, se - sz)${full?'':' * smoothstep(0.1, 0.35, uFeet.w - dot(vViewPosition, uFeet.xyz))'};
+  if (uSee.w > -0.5) { float sz = vViewPosition.z, se = -uSee.z; if (sz < se - uEdge) {
+    float sd = length(vViewPosition.xy / -max(sz, 0.01) - uSee.xy / se) * se, sa = max(1.0 - smoothstep(0.74, 1.4, sd), max(1.0 - smoothstep(0.7, 1.7, sz), ${full?'uSee.w':'0.0'})) * smoothstep(uEdge, uEdge + 0.26, se - sz)${full?'':' * smoothstep(0.1, 0.35, uFeet.w - dot(vViewPosition, uFeet.xyz))'};
     if (sa > 0.02 && sa * 1.04 > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; } }
 `;
-export const thin = (s, full=true) => { s.uniforms.uSee = see; if (!full) s.uniforms.uFeet = feetAt; s.fragmentShader = 'uniform vec4 uSee;\n' + (full ? '' : 'uniform vec4 uFeet;\n') + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + SEE(full)); };
+// the needles right behind her sit in a soft shadow, so a grey cat does not get lost in a green tree
+const SHADE = `
+  if (uSee.w > -0.5) { float hz = vViewPosition.z, he = -uSee.z; diffuseColor.rgb *= 1.0 - 0.5 * smoothstep(1.9, 0.45, length(vViewPosition.xy / -max(hz, 0.01) - uSee.xy / he) * he) * smoothstep(he - 0.1, he + 0.7, hz); }
+`;
+// and a rim of light runs round her edges
+export const rimLight = { value: new T.Color(0, 0, 0) };
+export const rim = m => { const was = m.onBeforeCompile, key = m.customProgramCacheKey(); m.onBeforeCompile = (s, r) => { was.call(m, s, r); s.uniforms.uRim = rimLight; s.fragmentShader = 'uniform vec3 uRim;\n' + s.fragmentShader.replace('#include <opaque_fragment>', 'outgoingLight += uRim * pow(1.0 - abs(dot(normalize(vViewPosition), normal)), 2.4);\n#include <opaque_fragment>'); }; m.customProgramCacheKey = () => 'rim' + key; return m; };
+export const thin = (s, full=true, leaf=false) => { s.uniforms.uSee = see; s.uniforms.uEdge = leaf ? leafEdge : edge; if (!full) s.uniforms.uFeet = feetAt; s.fragmentShader = 'uniform vec4 uSee; uniform float uEdge;\n' + (full ? '' : 'uniform vec4 uFeet;\n') + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + SEE(full)); if (full) s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>' + SHADE); };
 export const thinned = m => { const c = m.clone(); c.onBeforeCompile = thin; c.customProgramCacheKey = () => 'thin'; return c; };
 
 export const lit = new T.MeshLambertMaterial({ vertexColors: true });
@@ -136,8 +145,8 @@ export function dots(list, { twinkle = 0.5, blend = T.AdditiveBlending } = {}) {
   const g = new T.BufferGeometry(), p = [], c = [], s = [];
   for (const d of list) { p.push(d[0], d[1], d[2]); c.push(...(Array.isArray(d[3]) ? d[3] : rgb(d[3]))); s.push(d[4] || 0.4, d[5] ?? Math.random() * 6.3); }
   g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); g.setAttribute('sz', new T.Float32BufferAttribute(s, 2));
-  const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: blend, uniforms: { uT: clock, uP: px, uA: { value: 1 }, uK: { value: twinkle } },
-    vertexShader: 'attribute vec3 color; attribute vec2 sz; varying vec3 vC; varying float vA; uniform float uT, uP, uK; void main(){ vec4 m = modelViewMatrix * vec4(position, 1.0); float k = 1.0 - uK + uK * (0.5 + 0.5 * sin(uT * 2.6 + sz.y * 7.0)); vC = color; vA = k; gl_PointSize = clamp(sz.x * uP * (0.7 + 0.3 * k) / -m.z, 1.0, 90.0); gl_Position = projectionMatrix * m; }',
+  const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: blend, uniforms: { uT: clock, uP: px, uA: { value: 1 }, uK: { value: twinkle }, uSee: see },
+    vertexShader: 'attribute vec3 color; attribute vec2 sz; varying vec3 vC; varying float vA; uniform float uT, uP, uK; uniform vec4 uSee; void main(){ vec4 m = modelViewMatrix * vec4(position, 1.0); float k = 1.0 - uK + uK * (0.5 + 0.5 * sin(uT * 2.6 + sz.y * 7.0)); vC = color; vA = k; if (uSee.w > -0.5) { float sz = max(-m.z, 0.01), se = -uSee.z, sd = length(m.xy / sz - uSee.xy / se) * se; vA *= sz < se + 0.2 ? smoothstep(0.7, 1.5, sd) * smoothstep(0.5, 1.8, sz) : mix(0.45, 1.0, smoothstep(0.5, 1.5, sd)); } gl_PointSize = clamp(sz.x * uP * (0.7 + 0.3 * k) / -m.z, 1.0, 90.0); gl_Position = projectionMatrix * m; }',
     fragmentShader: 'varying vec3 vC; varying float vA; uniform float uA; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; float core = smoothstep(0.34, 0.12, d), halo = pow(1.0 - d, 2.4); gl_FragColor = vec4(mix(vC, vec3(1.0), core * 0.75), (core + halo * 0.84) * vA * uA); }' });
   const o = new T.Points(g, m); o.frustumCulled = false; return o;
 }

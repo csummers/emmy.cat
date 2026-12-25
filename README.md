@@ -13,6 +13,11 @@ Emmy is a very small tabby, loaded with hairballs. Help her climb ten famous Chr
 - **Nap time:** nothing to do. Just watch Emmy sleep.
 - **Dress up:** ten outfits, one earned at each tree. Try any of them on and turn her around for a look.
 
+## Who else is there
+
+- **Gravy**, a very fat cat, sleeps right where Emmy wants to go. Push him, or use him as a trampoline.
+- **Biscuit**, a dog, puts up with Emmy from a distance. Come too close and he barks, then chases. Get up on something! If he catches her, he only licks her.
+
 ## Controls
 
 | | Keyboard and mouse | Touch |
@@ -36,5 +41,5 @@ Then open <http://localhost:8000>.
 To run the quick tests, you need [Node.js](https://nodejs.org):
 
 ```bash
-node --test tests/gym.mjs tests/roam.mjs tests/mechanics.mjs
+node --test tests/gym.mjs tests/roam.mjs tests/mechanics.mjs tests/friends.mjs
 ```

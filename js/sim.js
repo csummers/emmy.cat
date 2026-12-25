@@ -1,5 +1,6 @@
 import { Arena } from './roam.js';
 import { stage, encounter } from './mischief.js';
+import { invite, belly, lounge } from './friends.js';
 // Pure game logic: no graphics in here, so it can run (and be tested) anywhere.
 // Emmy lives on the surface of the tree: `th` is her angle around it, `y` her height.
 export const TAU = Math.PI * 2;
@@ -28,6 +29,9 @@ const WIDE = { stout: [1.3, 1.7], twig: [1.1, 1.3], spring: [1.25, 1.4], mover: 
 // Every perch is a branch. x runs along it, p.tip says which end is the thin one.
 // Returns how far the bark is above (+) or below (-) p.y at that spot.
 export const bough = (p, x) => { if (p.bow === undefined) return 0; const u = clamp(x * p.tip / p.w, -1.15, 1.15); return -p.bow * u * u - p.droop * u; };
+
+// How deep a bough can sit inside the tree at a spot where the tree is r wide. It is only depth: the climb itself is flat.
+export const nook = r => clamp((r - 2.3) * 0.5, 0, 1.5);
 
 export function profile(def) {
   const p = def.prof, H = def.H;
@@ -158,6 +162,10 @@ export function build(def) {
       sprigs.push({ th: st, y: sy, side: sd, p, x: u * p.w }); sd = -sd;
     }
   }
+  // ---------- in and out: every other bough on the way up grows deeper inside, so she weaves through the needles
+  const plain = p => !p.ring && !p.mv && !p.wr && ['branch', 'stout', 'ice'].includes(p.kind) && !haz.some(h => h.pad === p || h.kind === 'icicle' && Math.abs(h.th - p.th) < 1e-6);
+  let weave = 0; for (const p of main) p.in = plain(p) ? nook(R(p.y)) * [0.15, 1, 0.45, 0.9][weave++ % 4] : 0;
+  for (const p of pads) if (!p.main) p.in = plain(p) ? nook(R(p.y)) * [0, 0.7, 0.35][p.id % 3] : 0;
   return { R, pads, main, orns, haz, wreaths, crown, sprigs };
 }
 
@@ -173,17 +181,26 @@ export class Sim {
     this.lob = null; this.lobT = 7; this.dot = def.haz?.laser ? { th: 0, y: 0, i: 0, t: 0 } : null; if (this.dot) this.moveDot(3);
     this.mouse = null; this.mouseT = 5; this.mice = 0;
     this.threads = 0; this.balls = []; this.spat = this.hits = 0; this.star = { s: 0, x: 0, y: this.H + 2.7, z: 0, vx: 0, vy: 0, vz: 0, spin: 0 };
-    this.cat = { state: 'play', th: 0, y: 0, vx: 0, vy: 0, r: this.R(0) + PHY.off, face: 1, pad: this.pads[0], jumps: 1, coy: 0, buf: 0, held: false, free: false, glide: PHY.glideT, gliding: false, safeY: 0, stun: 0, inv: 0, zoom: 0, swatT: 0, swatCd: 0, t: 0, flip: 0, last: null, hang: null, hangCd: 0, skip: null, skipT: 0, weave: 0, weaveT: -9 };
+    this.cat = { state: 'play', th: 0, y: 0, vx: 0, vy: 0, r: this.R(0) + PHY.off, face: 1, pad: this.pads[0], jumps: 1, coy: 0, buf: 0, held: false, free: false, glide: PHY.glideT, gliding: false, safeY: 0, stun: 0, inv: 0, zoom: 0, swatT: 0, swatCd: 0, t: 0, flip: 0, last: null, hang: null, hangCd: 0, skip: null, skipT: 0, weave: 0, weaveT: -9, in: 0 };
     this.maximum = maximum;
     this.souvenir = false; this.damage = 0; this.collateral = 0; this.cascade = 0;
     this.wave = 0; this.wobble = 0; this.shortcut = null; this.springs = [];
     Object.assign(this.cat, { charge:0, reverse:0, glance:0 });
-    stage(this);
-    for (const o of this.orns) { this.place(o); o.homeTh=o.th; o.homeY=o.y; }
+    stage(this); invite(this);
+    for (const o of this.orns) { o.in = this.nearIn(o); this.place(o); o.homeTh=o.th; o.homeY=o.y; }
   }
   emit(t, o) { this.ev.push({ t, ...o }); }
   get phy() { return this.easy ? TOUCH : PHY; } // easy: played with thumbs
-  place(o) { const r = this.R(o.y) + PHY.off + 0.12; o.x = Math.sin(o.th) * r; o.z = Math.cos(o.th) * r; }
+  // ornaments hang as deep as the bough they belong to
+  nearIn(o) { let v = 0, bd = 1.7; for (const p of this.pads) if (!p.ring && !p.mv) { const d = Math.hypot(Math.max(0, Math.abs(wrap(o.th - p.th)) * this.R(p.y) - p.w), o.y - p.y); if (d < bd) { bd = d; v = p.in; } } return v; }
+  // she drifts in or out towards the bough she is on, or the one she is about to reach
+  tuck(dt) {
+    const c = this.cat; let want = 0, on = c.pad || c.hang?.p;
+    if (on) want = on.in || 0;
+    else if (!this.shortcut) { let bd = 2.6; for (const p of this.pads) { if (p.ring || p.gone || (p === c.last && c.vy > 0) || p === c.skip) continue; const dy = p.y - c.y; if (dy > (c.vy > 0 ? 2.9 : 0.6) || dy < -3) continue; const d = Math.max(0, Math.abs(this.dx(p.th, p.y)) - p.w) + Math.abs(dy) * 0.5; if (d < bd) { bd = d; want = p.in || 0; } } }
+    c.in += (want - c.in) * (1 - Math.exp(-dt * (on ? 13 : 5.5))); c.r = this.R(c.y) + PHY.off - c.in;
+  }
+  place(o) { const r = this.R(o.y) + PHY.off + 0.12 - (o.in || 0); o.x = Math.sin(o.th) * r; o.z = Math.cos(o.th) * r; }
   dx(th, y = this.cat.y) { return wrap(th - this.cat.th) * this.R(y); }
   top(p, th = this.cat.th) { return p.y + bough(p, wrap(th - p.th) * this.R(p.y)); }
   // how far a bit of Emmy has to lean out of (+) or into (-) the tree to get round the wood. ox, oy: that bit, measured from her feet
@@ -204,6 +221,7 @@ export class Sim {
   }
 
   step(dt, inp) {
+    const swat = inp.swatP;
     if(this.roaming) this.exploreTime+=dt;
     this.time += dt; const c = this.cat; c.t += dt;
     this.movePads(dt);
@@ -211,9 +229,10 @@ export class Sim {
     this.wobble *= Math.exp(-dt*2.5);
     c.glance = Math.max(0,c.glance-dt);
     if (this.roaming) this.arena.step(this,dt,inp,this.phy);
-    else if (c.state === 'play') { this.env(dt); encounter(this,dt); this.play(dt, inp); if (c.state === 'play') { this.touch(inp, dt); this.trouble(dt); this.scurry(dt); } }
+    else if (c.state === 'play') { this.env(dt); encounter(this,dt); this.play(dt, inp); if (c.state === 'play') { this.touch(inp, dt); this.trouble(dt); this.scurry(dt); } if (c.state === 'play' && !this.roaming) this.tuck(dt); }
     else if (c.state === 'tumble') this.tumble(dt);
     else if (c.state === 'star') this.pounce(dt);
+    if (this.dog) this.dog.step(this, dt, swat);
     this.fly(dt); if (this.balls.length) this.shots(dt);
     if (this.comboT > 0 && (this.comboT -= dt) <= 0) { if (this.combo > 1) this.emit('comboEnd', { n: this.combo }); this.combo = 0; }
   }
@@ -317,6 +336,7 @@ export class Sim {
       if (c.y>y0) for (const p of this.main) {
         if ((p.kind==='nap'||p.kind==='track') && y0<p.y && c.y>=p.y) this.checkpoint(p);
       }
+      if (c.vy <= 0 && belly(this, y0)) return;
       if (c.vy <= 0) {
         let hit = null, hy = 0, grab = null;
         for (const p of this.pads) {
@@ -357,12 +377,13 @@ export class Sim {
     if (p.kind === 'spring') { c.pad = null; c.vy = PHY.spring; c.free = true; c.y += 0.02; this.emit('spring', { p }); this.mainHit(p); return; }
     this.emit(climb > 0.12 ? 'scramble' : 'land', { p, v });
     if (p.kind === 'twig' && p.t <= 0) { p.t = this.def.crumble || 0.9; this.emit('creak', { p }); }
-    if (p.kind === 'nap' || p.kind === 'track') this.checkpoint(p);
+    if (p.kind === 'nap' || p.kind === 'track' || this.loafs.some(g => g.p === p)) this.checkpoint(p); // Gravy keeps her place, too
     this.mainHit(p);
   }
   checkpoint(p) {
     if (p.y<=this.cp.y) return;
-    this.cp=p; this.cpTh=p.ring?this.cat.th:p.th;
+    const g=this.loafs.find(l=>l.p===p);
+    this.cp=p; this.cpTh=p.ring?this.cat.th:p.th-(g?Math.sign(g.x)*p.w*.55/this.R(p.y):0);
     this.emit('nap',{p});
   }
   mainHit(p) { if (p.main) { const i = this.main.indexOf(p); if (i > this.prog) this.prog = i; } }
@@ -371,7 +392,7 @@ export class Sim {
   touch(inp, dt) {
     const c = this.cat, cy = c.y + 0.5;
     if (inp.swatP && c.swatCd <= 0 && c.stun <= 0) { c.swatT = 0.2; c.swatCd = 0.32; this.emit('swat'); }
-    const sw = c.swatT > 0;
+    const sw = c.swatT > 0; lounge(this, dt, inp.x, inp.swatP);
     for (const o of this.orns) {
       if (o.s || o.carried) continue;
       const dy = o.y - cy; if (dy > 1.8 || dy < -1.5) continue;
@@ -469,18 +490,18 @@ export class Sim {
   spit(x, y, z, dx, dy, dz) { const v = 32; this.spat++; this.balls.push({ x, y, z, vx: dx * v, vy: dy * v, vz: dz * v, t: 0 }); if (this.balls.length > 14) this.balls.shift(); }
   // Rendering and hairball collisions follow the same arc from the thrower's hand.
   lobAt(l) {
-    const q=clamp((l.t/l.d-.35)/.65,0,1), r=this.R(clamp(l.y,0,this.H))+PHY.off;
+    const q=clamp((l.t/l.d-.35)/.65,0,1), r=this.R(clamp(l.y,0,this.H))+PHY.off-(l.in||0);
     const a=lerp(l.startTh,l.th,q), d=lerp(l.startR,r,q);
     return [Math.sin(a)*d,lerp(l.startY,l.y,q)+Math.sin(q*Math.PI)*3.2,Math.cos(a)*d,q];
   }
   *marks() { // everything worth coughing at: x, y, z, radius, kind, thing, and which way it is going
     for (const o of this.orns) if (!o.s && !o.carried) yield [o.x, o.y, o.z, 0.55, 'orn', o];
     for (const h of this.haz) if (!h.dead) { const r = this.R(clamp(h.y, 0, this.H)) + PHY.off, s = Math.sin(h.th), c = Math.cos(h.th), v = h.kind === 'bird' ? h.spd * 7 : 0; yield [s * r, h.y + (h.kind === 'nut' ? 0.95 : h.kind === 'icicle' ? 0.1 : 0.1), c * r, h.kind === 'nut' ? 0.85 : 0.7, h.kind, h, c * v, -s * v]; }
-    if (this.mouse && this.mouse.out > 0.5) { const m = this.mouse, r = this.R(m.y) + PHY.off; yield [Math.sin(m.th) * r, m.y + 0.25, Math.cos(m.th) * r, 0.6, 'mouse', m]; }
+    if (this.mouse && this.mouse.out > 0.5) { const m = this.mouse, r = this.R(m.y) + PHY.off - (m.p.in || 0); yield [Math.sin(m.th) * r, m.y + 0.25, Math.cos(m.th) * r, 0.6, 'mouse', m]; }
     if (this.lob) { const [x, y, z, q] = this.lobAt(this.lob); if (q > 0) yield [x, y, z, 1.1, 'lob', this.lob]; }
     if (!this.star.s) yield [0, this.H + 2.7, 0, 1, 'star', this.star];
   }
-  clear(ax, ay, az, bx, by, bz) { for (let i = 1; i < 9; i++) { const k = i / 9.5, x = lerp(ax, bx, k), y = lerp(ay, by, k), z = lerp(az, bz, k); if (y < this.H + 0.8 && Math.hypot(x, z) < this.R(clamp(y, 0, this.H)) - 0.35) return false; } return true; }
+  clear(ax, ay, az, bx, by, bz) { for (let i = 1; i < 9; i++) { const k = i / 9.5, x = lerp(ax, bx, k), y = lerp(ay, by, k), z = lerp(az, bz, k); if (y < this.H + 0.8 && Math.hypot(x, z) < this.R(clamp(y, 0, this.H)) - 0.35 - nook(this.R(clamp(y, 0, this.H)))) return false; } return true; }
   sight(o, d, cone, near = 0.5, far = 22, from = o) { // what is under the crosshair, being generous
     let best = null, bs = 1e9; for (const m of this.marks()) { const x = m[0] - o.x, y = m[1] - o.y, z = m[2] - o.z, q = x * d.x + y * d.y + z * d.z; if (q < near || q > far) continue; const off = Math.sqrt(Math.max(0, x * x + y * y + z * z - q * q)), a = Math.max(0, off - m[3] * 0.6) / q; if (a > cone) continue; const s = a * 30 + (q - near) * 0.12; if (s < bs && this.clear(from.x, from.y, from.z, m[0], m[1], m[2])) { bs = s; best = { x: m[0], y: m[1], z: m[2], kind: m[4], it: m[5], vx: m[6], vz: m[7], d: q }; } } return best;
   }
@@ -490,7 +511,7 @@ export class Sim {
       for (const [x, y, z, rad, kind, it] of this.marks()) { const X = x - b.x, Y = y - b.y, Z = z - b.z; if (X * X + Y * Y + Z * Z < rad * rad) { b.done = true; this.splat(b, kind, it, x, y, z); break; } }
       if (b.done) continue;
       if (b.y < 0.1 || b.t > 2.6) { b.done = true; this.emit('plop', { x: b.x, y: Math.max(0.2, b.y), z: b.z, far: r }); }
-      else if (b.t > 0.05 && b.y < this.H + 0.9 && r < this.R(clamp(b.y, 0, this.H)) - 0.3) { b.done = true; this.emit('needles', { x: b.x, y: b.y, z: b.z }); }
+      else if (b.t > 0.05 && b.y < this.H + 0.9 && r < this.R(clamp(b.y, 0, this.H)) - 0.3 - nook(this.R(clamp(b.y, 0, this.H)))) { b.done = true; this.emit('needles', { x: b.x, y: b.y, z: b.z }); }
     }
     this.balls = this.balls.filter(b => !b.done);
   }
@@ -555,8 +576,8 @@ export class Sim {
         if (l.t >= l.d) { this.lob = null; this.lobT = L.every * (0.8 + this.rnd() * 0.5); const dx = this.dx(l.th, l.y), dy = l.y - cy; this.emit('splat', { th: l.th, y: l.y, skin: L.skin }); if (dx * dx + dy * dy < 1.25) this.hurt(Math.sign(-dx) || 1, L.skin); }
       } else if (c.y > (L.from || 4) && (this.lobT -= dt) <= 0) {
         const p=this.pursuer, th=c.th+c.vx*.45/this.R(c.y);
-        this.lob={ th,y:cy+.1,t:0,d:1.25,startTh:th+wrap(p.th-th),
-          startY:p.y+(this.def.id==='northpole'?3.6:5), startR:this.R(p.y)+4 };
+        this.lob={ th,y:cy+.1,in:c.in,t:0,d:1.25,startTh:th+wrap(p.th-th),
+          startY:p.y+(this.def.id==='northpole'?3.6:5), startR:this.R(p.y)+(this.def.id==='northpole'?6.2:4) };
         this.emit('aim',{skin:L.skin});
       }
     }
@@ -596,7 +617,7 @@ export class Sim {
       c.hit = 0; this.tries--;
       if (this.tries <= 0) { c.state = 'over'; this.emit('over'); return; }
       for (const p of this.pads) if (p.kind === 'twig') { p.gone = false; p.t = 0; }
-      Object.assign(c, { state: 'play', th: this.cpTh, y: this.cp.y, vx: 0, vy: 0, pad: this.cp, jumps: 1, stun: 0.15, inv: 2.2, safeY: this.cp.y, r: this.R(this.cp.y) + PHY.off, zoom: 0, t: 0, buf: 0 });
+      Object.assign(c, { state: 'play', th: this.cpTh, y: this.cp.y, vx: 0, vy: 0, pad: this.cp, jumps: 1, stun: 0.15, inv: 2.2, in: 0, safeY: this.cp.y, r: this.R(this.cp.y) + PHY.off, zoom: 0, t: 0, buf: 0 });
       this.shortcut=null; this.prog=this.main.indexOf(this.cp);
       Object.assign(c,{charge:0,reverse:0,last:null,skip:null,coy:0});
       this.emit('respawn');
@@ -635,7 +656,7 @@ export class Sim {
       for(const p of this.pads){
         if(p.gone||p===c.skip||Math.abs(p.y-y)>1.3) continue;
         const py=this.top(p,th);
-        if(py<=old+.05 && py>=y && (p.ring||Math.abs(wrap(th-p.th))*this.R(p.y)<=p.w+.28)) return {th,y:py};
+        if(py<=old+.05 && py>=y && (p.ring||Math.abs(wrap(th-p.th))*this.R(p.y)<=p.w+.28)) return {th,y:py,in:p.in||0};
       }
     }
     return null;

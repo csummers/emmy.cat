@@ -149,7 +149,9 @@ dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 
   #hud .mid {top:calc(var(--s) + 12px);left:130px;right:310px;position:absolute}
   #hud .right {grid-column:-2/-1}
   #say {font-size:13px}
+  #touch #centerBtn {left:calc(var(--l) + 104px);bottom:calc(var(--b) + 140px)} /* clear of the climb meter */
 }
+@media(max-height:340px){ #touch #centerBtn {left:calc(var(--l) + 146px);bottom:calc(var(--b) + 72px)} }
 @media(max-width:420px) {
   #touch #slipBtn {right:calc(var(--r) + 28px);bottom:calc(var(--b) + 226px)}
 
@@ -169,7 +171,7 @@ dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 
   #hud:has(#roamBtn:not([hidden])) .mid {left:114px;right:70px;top:calc(var(--s) + 73px)}
   #hud:has(#roamBtn:not([hidden])) #say {font-size:13px;padding:6px 8px}
   #hud:has(#combo.on) #hint {display:none}
-  body:has(#touch:not([hidden])) #climb {margin-top:72px;height:min(30vh,225px)}
+  body:has(#touch:not([hidden])) #climb {margin-top:72px;height:min(30vh,225px,100dvh - var(--s) - var(--b) - 422px)}
 }
 #title {pointer-events:none}
 #title button {pointer-events:auto}

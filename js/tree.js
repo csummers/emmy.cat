@@ -1,6 +1,6 @@
 // The tree and everything on it: needles, branches, ornaments, wreaths, trouble, and mice.
 import { T, Geo, M, rgb, mix, lit as lit0, lit2 as lit20, glow, mesh as mesh0, shiny, dots, prim, canvasTex, clock, thin, thinned } from './gfx.js';
-import { TAU, PHY, TYPES, clamp, lerp, rng, bough } from './sim.js';
+import { TAU, PHY, TYPES, clamp, lerp, rng, bough, nook } from './sim.js';
 const GOLD = '#f2c14e', SNOW = ['#b4c9de', '#ffffff'], up = new T.Vector3(0, 1, 0);
 const lit = thinned(lit0), lit2 = thinned(lit20), mesh = (g, m = lit) => mesh0(g, m);
 const O = new T.Object3D(), HIDE = new T.Matrix4().makeScale(0, 0, 0), C = new T.Color();
@@ -131,11 +131,11 @@ export function makeTree(sim, def, lowEnd) {
   for (let y = 0.7; y < H + 1.5; y += step * (y > H ? 0.55 : 1)) { const tier = ((y / 2.6) % 1), r = Rv(y) * (1 - 0.05 * tier) - 0.12, n = Math.ceil(TAU * r / (lowEnd ? 1.05 : 0.84)); for (let i = 0; i < n; i++) spots.push([y + (rnd() - 0.5) * 0.45, (i + rnd() * 0.8) / n * TAU, r - rnd() * 0.35]); }
   const uCat = { value: new T.Vector4(0, -99, 0, 0) }; // needles part around Emmy
   const PART = 'vec4 mvPosition = vec4(transformed, 1.0);\n#ifdef USE_INSTANCING\n mvPosition = instanceMatrix * mvPosition;\n#endif\n vec3 pd = mvPosition.xyz - uCat.xyz; float pl = length(pd) + 0.001; mvPosition.xyz += pd / pl * smoothstep(1.35, 0.25, pl) * uCat.w * PK;\n mvPosition = modelViewMatrix * mvPosition; gl_Position = projectionMatrix * mvPosition;';
-  const folMat = lit2.clone(); folMat.onBeforeCompile = s => { thin(s); s.uniforms.uCat = uCat; s.vertexShader = 'uniform vec4 uCat;\n' + s.vertexShader.replace('#include <project_vertex>', PART.replace('PK', '1.0')); }; folMat.customProgramCacheKey = () => 'fol';
+  const folMat = lit2.clone(); folMat.onBeforeCompile = s => { thin(s, true, true); s.uniforms.uCat = uCat; s.vertexShader = 'uniform vec4 uCat;\n' + s.vertexShader.replace('#include <project_vertex>', PART.replace('PK', '1.0')); }; folMat.customProgramCacheKey = () => 'fol';
   const fol = new T.InstancedMesh(bg.build(), folMat, spots.length);
   spots.forEach(([y, a, r], i) => { const L = Math.min(2.1, r * 0.85 + 0.35) * (0.85 + rnd() * 0.3), droop = def.flip && y < H * 0.8 ? -0.35 - rnd() * 0.35 : 0.42 + rnd() * 0.3, c = Math.cos(droop) * L; O.position.set(Math.sin(a) * (r - c), y + Math.sin(droop) * L * 0.5, Math.cos(a) * (r - c)); O.rotation.set(droop, a, 0, 'YXZ'); O.scale.set(L * 0.95, L, L); O.updateMatrix(); fol.setMatrixAt(i, O.matrix); const s = 0.6 + rnd() * 0.36; fol.setColorAt(i, C.setRGB(s, s, s * (0.92 + rnd() * 0.16))); });
   O.rotation.order = 'XYZ'; O.scale.set(1, 1, 1); fol.frustumCulled = false; G.add(fol);
-  const core = new Geo(), rows = []; for (let i = 0; i <= 24; i++) { const y = lerp(0.2, H + 1.4, i / 24); rows.push(new T.Vector2(Math.max(0.05, Rv(y) - 1.15), y)); }
+  const core = new Geo(), rows = []; for (let i = 0; i <= 24; i++) { const y = lerp(0.2, H + 1.4, i / 24); rows.push(new T.Vector2(Math.max(0.05, Rv(y) - 1.15 - nook(Rv(y))), y)); }
   core.add(new T.LatheGeometry(rows, 26), M(), mixHex(pal.tree[0], 0.55)); core.cyl(0, -0.2, 0, 1.0, 0.8, 1.4, '#4a2f1c', 12); if (!def.flip) core.cyl(0, 0, 0, R(0) * 0.62, R(0) * 0.58, 0.14, '#b3122a', 28).ring(0, 0.1, 0, R(0) * 0.6, 0.16, '#fff6ea', Math.PI / 2, 0, 0, 40);
   G.add(mesh(core, lit2));
 
@@ -144,7 +144,7 @@ export function makeTree(sim, def, lowEnd) {
   const uSag = { value: new T.Vector4(-1, 0, -1, 0) };
   const riders = [], bigs = [];
   for (const p of sim.pads) {
-    pg.pid = p.id; const r = R(p.y) + PHY.off, k = pg.mark;
+    pg.pid = p.id; const r = R(p.y) + PHY.off - (p.in || 0), k = pg.mark;
     if (p.kind === 'ground') continue;
     if (p.kind === 'track' || p.kind === 'crown') {
       const c = p.kind === 'crown', n = Math.round(TAU * r / 1.55);
@@ -168,7 +168,7 @@ export function makeTree(sim, def, lowEnd) {
   // Gold studs mark both tips of fixed, landable boughs.
   for(const p of sim.pads) if(!p.ring && !p.mv && p.kind!=='twig'){
     for(const side of [-1,1]) {
-      const x=side*p.w*.87, a=p.th+x/R(p.y), r=R(p.y)+PHY.off+.1;
+      const r=R(p.y)+PHY.off-(p.in||0)+.1, x=side*p.w*.87, a=p.th+x/r;
       lights.push([Math.sin(a)*r,p.y+bough(p,x)+.09,Math.cos(a)*r,p.kind==='spring'?'#baff63':'#ffcf5a',.48]);
     }
   }
@@ -176,7 +176,7 @@ export function makeTree(sim, def, lowEnd) {
 
   // ---- fairy lights
   const strings = def.flip ? 5 : 6, per = Math.round(H * (lowEnd ? 5 : 8)), wire = [];
-  for (let s = 0; s < strings; s++) for (let i = 0; i < per; i++) { const y = lerp(0.8, H + 1.6, i / per), a = s / strings * TAU + y * 0.42, r = Rv(y) + 0.06 + Math.sin(i * 1.9) * 0.08, yy = y + Math.sin(i * 0.8) * 0.15; lights.push([Math.sin(a) * r, yy, Math.cos(a) * r, bulb[(i + s) % bulb.length], 0.4 + rnd() * 0.12]); }
+  for (let s = 0; s < strings; s++) for (let i = 0; i < per; i++) { const y = lerp(0.8, H + 1.6, i / per), a = s / strings * TAU + y * 0.42, r = Rv(y) + 0.06 + Math.sin(i * 1.9) * 0.08 - (s % 3 === 2 ? nook(Rv(y)) * 0.9 : 0), /* some strings run through the inside */ yy = y + Math.sin(i * 0.8) * 0.15; lights.push([Math.sin(a) * r, yy, Math.cos(a) * r, bulb[(i + s) % bulb.length], 0.4 + rnd() * 0.12]); }
   const lamp = dots(lights, { twinkle: 0.55 }); G.add(lamp);
 
   // ---- ornaments
@@ -218,7 +218,7 @@ export function makeTree(sim, def, lowEnd) {
   return {
     group: G, star, orn, lamp, rays, Rv,
     bump(p, v) { if (cur !== p.id) { uSag.value.z = cur; uSag.value.w = sag; cur = p.id; uSag.value.x = cur; sag = 0; } sagV += Math.min(v, 16) * 0.16; },
-    dim(v) { dark = v; }, part(x, y, z, k) { uCat.value.set(x, y + 0.55, z, k); },
+    dim(v) { dark = v; }, sagOf: p => p.id === cur ? sag * 0.8 : 0, part(x, y, z, k) { uCat.value.set(x, y + 0.55, z, k); },
     update(s, t, dt, cam) {
       const c = s.cat;
       sagV += (-sag * 190 - sagV * 11) * dt; sag += sagV * dt; uSag.value.y = sag; uSag.value.w *= Math.exp(-dt * 9); lamp.material.uniforms.uA.value = dark*(1+s.wave*.35);
@@ -247,8 +247,8 @@ export function makeTree(sim, def, lowEnd) {
       for (const n of iceM) { n.m.visible = !n.h.dead; put(n.m, n.h.th + (n.h.st === 1 ? Math.sin(t * 70) * 0.01 : 0), n.h.y + 0.6, R(clamp(n.h.y, 0, H)) + PHY.off); }
       const L = s.lob; aim.visible=!!L; lob.visible = !!L; if (L) { const r = R(clamp(L.y, 0, H)) + PHY.off, k = L.t / L.d, [x,y,z,q] = s.lobAt(L); put(aim, L.th, L.y, r + 0.4); aim.scale.setScalar(lerp(2.4, 1, clamp(k * 1.3, 0, 1))); aim.material.opacity = 0.5 + 0.4 * Math.sin(t * 22); lob.position.set(x,y,z); lob.rotation.x = t * 9; lob.visible = q > 0; }
       dot.visible = !!s.dot; if (s.dot) { const d = s.dot, r = R(d.y) + 0.75, a = d.th + Math.sin(d.t * 5) * 0.5 / r; dot.position.set(Math.sin(a) * r, d.y + Math.sin(d.t * 7.3) * 0.25, Math.cos(a) * r); }
-      const mo = s.mouse; mouse.visible = !!mo; if (mo) { const r = R(mo.y) + PHY.off - (1 - mo.out) * 1.6, go = mo.wait <= 0; put(mouse, mo.th, mo.y + (go ? Math.abs(Math.sin(t * (mo.scared ? 40 : 22))) * 0.07 : 0), r, mo.th + mo.dir * (Math.PI / 2 - (go ? 0.15 : 0.8))); mouse.rotation.x = go ? 0 : -0.25; mouse.scale.setScalar(1.35 * Math.max(0.01, mo.out)); }
-      const nx = s.next; paw.visible = !s.roaming && c.state === 'play' && !s.idle; if (paw.visible) { const ring = nx.ring, a = ring ? c.th : nx.th, r = R(nx.y) + 0.8; paw.position.set(Math.sin(a) * r, nx.y + (nx === s.crown ? 3.4 : 1.35) + Math.sin(t * 4) * 0.13, Math.cos(a) * r); paw.scale.setScalar(clamp(paw.position.distanceTo(cam.position) * 0.13, 0.16, 0.95)); const near = Math.hypot(ring ? 9 : s.dx(a, c.y), paw.position.y - c.y - 0.6); paw.material.opacity = c.pad===s.crown ? 0 : 0.92 * clamp(near - 1.1, 0, 1); }
+      const mo = s.mouse; mouse.visible = !!mo; if (mo) { const r = R(mo.y) + PHY.off - (mo.p.in || 0) - (1 - mo.out) * 1.6, go = mo.wait <= 0; put(mouse, mo.th, mo.y + (go ? Math.abs(Math.sin(t * (mo.scared ? 40 : 22))) * 0.07 : 0), r, mo.th + mo.dir * (Math.PI / 2 - (go ? 0.15 : 0.8))); mouse.rotation.x = go ? 0 : -0.25; mouse.scale.setScalar(1.35 * Math.max(0.01, mo.out)); }
+      const nx = s.next; paw.visible = !s.roaming && c.state === 'play' && !s.idle; if (paw.visible) { const ring = nx.ring, a = ring ? c.th : nx.th, r = R(nx.y) + 0.8 - (nx.in || 0); paw.position.set(Math.sin(a) * r, nx.y + (nx === s.crown ? 3.4 : 1.35) + Math.sin(t * 4) * 0.13, Math.cos(a) * r); paw.scale.setScalar(clamp(paw.position.distanceTo(cam.position) * 0.13, 0.16, 0.95)); const near = Math.hypot(ring ? 9 : s.dx(a, c.y), paw.position.y - c.y - 0.6); paw.material.opacity = c.pad===s.crown ? 0 : 0.92 * clamp(near - 1.1, 0, 1); }
       if(s.roaming) {
         const a=s.arena, h=c.y-a.below.y;
         shadow.visible=true;
@@ -258,7 +258,7 @@ export function makeTree(sim, def, lowEnd) {
         shadow.material.opacity=.44/(1+.22*h);
         return 0;
       }
-      let gy = null, gp = null; if (c.state === 'play') for (const p of s.pads) if (!p.gone && p.y <= c.y + 0.1 && (gy === null || p.y > gy) && (p.ring || Math.abs(s.dx(p.th, p.y)) < p.w + 0.2)) { gy = p.y; gp = p; } shadow.visible = gy !== null && !c.hang; if (gy !== null) { const r = R(gy) + PHY.off, thin = gp.kind !== 'ground'; gy = s.top(gp); shadow.position.set(Math.sin(c.th) * r, gy + (def.id==='home' && !thin?.084:.03) - (c.pad ? sag * flexOf(gp, -s.dx(gp.th, gp.y)) : 0), Math.cos(c.th) * r); shadow.rotation.set(-Math.PI / 2, c.th, 0, 'YXZ'); const h = c.y - gy; shadow.scale.set(1.25 - Math.min(0.6, h * 0.12), (0.72 - Math.min(0.35, h * 0.07)) * (thin ? 0.34 : 1), 1); shadow.material.opacity = 0.56 - Math.min(0.34, h * 0.07); }
+      let gy = null, gp = null; if (c.state === 'play') for (const p of s.pads) if (!p.gone && p.y <= c.y + 0.1 && (gy === null || p.y > gy) && (p.ring || Math.abs(s.dx(p.th, p.y)) < p.w + 0.2)) { gy = p.y; gp = p; } shadow.visible = gy !== null && !c.hang; if (gy !== null) { const r = R(gy) + PHY.off - (gp.in || 0), thin = gp.kind !== 'ground'; gy = s.top(gp); shadow.position.set(Math.sin(c.th) * r, gy + (def.id==='home' && !thin?.084:.03) - (c.pad ? sag * flexOf(gp, -s.dx(gp.th, gp.y)) : 0), Math.cos(c.th) * r); shadow.rotation.set(-Math.PI / 2, c.th, 0, 'YXZ'); const h = c.y - gy; shadow.scale.set(1.25 - Math.min(0.6, h * 0.12), (0.72 - Math.min(0.35, h * 0.07)) * (thin ? 0.34 : 1), 1); shadow.material.opacity = 0.56 - Math.min(0.34, h * 0.07); }
       return c.pad && !c.pad.ring ? sag * (c.pad.mv || c.pad.kind === 'twig' ? 0.4 : flexOf(c.pad, -s.dx(c.pad.th, c.pad.y))) : 0;
     },
   };

@@ -1,5 +1,6 @@
 // Emmy: six months old, grey-brown tabby, an M on her forehead, ears from a much larger cat.
-import { T, Geo, M, rgb, mix, canvasTex, lit, lit2, mesh, shiny } from './gfx.js';
+import { T, Geo, M, rgb, mix, canvasTex, lit, lit2 as lit20, mesh, shiny, rim } from './gfx.js';
+const lit2 = rim(lit20.clone());
 import { clamp, lerp, wrap } from './sim.js';
 const FUR = '#968f83', DARK = '#242328', PALE = '#d9cdb9', TAWNY = '#a98563', INK = '#15100d';
 const fur = rgb(FUR), dark = rgb(DARK), pale = rgb(PALE), tawny = rgb(TAWNY), white = rgb('#f7f1e8');
@@ -50,8 +51,8 @@ export function makeEmmy(gear) {
   const root = new T.Group(), flip = new T.Group(), body = new T.Group(), head = new T.Group(); root.add(flip); flip.add(body); root.scale.setScalar(1.3);
   const uX = { value: new T.Vector4() }, uY = { value: new T.Vector4(0, 1, 0, 0) };
   const spined = bm => { bm.onBeforeCompile = s => { s.uniforms.uX = uX; s.uniforms.uY = uY; s.vertexShader = BEND.replace(' varying float vB;', '') + s.vertexShader.replace('#include <beginnormal_vertex>', 'bendAt(position.z); vec3 objectNormal = bR * normal.x + bU * normal.y + bT * normal.z;').replace('#include <begin_vertex>', 'float bq = inversesqrt(uY.y); vec3 transformed = bC + (bR * position.x + bU * position.y) * bq;'); }; bm.customProgramCacheKey = () => 'spine'; return bm; };
-  const bm = spined(new T.MeshLambertMaterial({ map: bodyTex() })), rows = dense(BUILD, 3);
-  const hm = new T.MeshLambertMaterial({ map: headTex() });
+  const bm = rim(spined(new T.MeshLambertMaterial({ map: bodyTex() }))), rows = dense(BUILD, 3);
+  const hm = rim(new T.MeshLambertMaterial({ map: headTex() }));
   const torso = new T.Mesh(loft(rows, 20), bm); torso.frustumCulled = false; body.add(torso);
   // head
   head.position.set(0, 0.2, 0.5); body.add(head);
@@ -99,8 +100,9 @@ export function makeEmmy(gear) {
     hip.scale.y=1.065; knee.position.y = -0.215; const paw = mesh(lo); paw.scale.set(.84, 1, .9); knee.add(paw); hip.add(knee); const j = new T.Group(); j.add(hip); body.add(j); return { j, hip, knee, x: s * (front ? .07 : .078), y: front ? -0.07 : -0.03, z: front ? 0.27 : -0.33 };
   });
   // tail: a ringed ribbon of attitude, rebuilt every frame
-  const TN = 30, TS = 12, tp = new Float32Array(TN * (TS + 1) * 3), tn = new Float32Array(tp.length), tc = [], ti = [];
+  const TN = 30, TS = 12, tp = new Float32Array((TN * (TS + 1) + 1) * 3), tn = new Float32Array(tp.length), tc = [], ti = [];
   for (let k = 0; k < TN; k++) for (let i = 0; i <= TS; i++) { const c = k > TN - 5 ? rgb('#191513') : (k%4<2) ? mix(fur, dark, 0.82) : mix(fur, pale, 0.2); tc.push(...c); if (k < TN - 1 && i < TS) { const a = k * (TS + 1) + i, b = a + TS + 1; ti.push(a, b, a + 1, b, b + 1, a + 1); } }
+  const TIP = TN * (TS + 1); tc.push(...rgb('#191513')); for (let i = TIP - TS - 1; i < TIP - 1; i++) ti.push(i, TIP, i + 1); // one last point rounds off the end
   const tg = new T.BufferGeometry(); tg.setAttribute('position', new T.BufferAttribute(tp, 3)); tg.setAttribute('normal', new T.BufferAttribute(tn, 3)); tg.setAttribute('color', new T.Float32BufferAttribute(tc, 3)); tg.setIndex(ti); const tail = new T.Mesh(tg, lit2); tail.frustumCulled = false; body.add(tail);
   // collar and seasonal wardrobe
   const cg = new Geo(); cg.add(new T.TorusGeometry(1, .13, 6, 26), M(0, 0.03, 0.325, -0.35, 0, 0, 0.11, 0.142, 0.11), '#c4142b'); cg.ball(0, -0.12, 0.392, 0.032, '#f2c14e', 10); const collar = mesh(cg, shiny('gloss')); body.add(collar);
@@ -211,6 +213,7 @@ export function makeEmmy(gear) {
         const uy = -Math.cos(a), uz = Math.sin(a), cb=Math.cos(b);
         for (let i = 0; i <= TS; i++) { const w = i / TS * Math.PI * 2, c = Math.cos(w), v = Math.sin(w), o = (n * (TS + 1) + i) * 3; tn[o]=c*cb; tn[o+1]=v*uy-c*dx*uz; tn[o+2]=v*uz+c*dx*uy;
           tp[o]=px+tn[o]*r; tp[o+1]=py+tn[o+1]*r; tp[o+2]=pz+tn[o+2]*r; }
+        if (n === TN - 1) { const o = TIP * 3; tn[o] = dx; tn[o+1] = dyy; tn[o+2] = dz; tp[o] = px + dx * r * .7; tp[o+1] = py + dyy * r * .7; tp[o+2] = pz + dz * r * .7; }
       }
       tg.attributes.position.needsUpdate = tg.attributes.normal.needsUpdate = true;
     },

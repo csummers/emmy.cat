@@ -1,10 +1,12 @@
 // Interactive scenery. The props live in the room, the guides and strings lean with the tree.
 import { floorPlay, floorMaterial } from './floorplay.js';
-import { T, Geo, mesh, glow, lit2, dots } from './gfx.js';
+import { T, Geo, mesh as mesh0, glow, lit as lit0, lit2 as lit20, thinned, dots } from './gfx.js';
 import { person } from './scenes.js';
 import { makeBox } from './tree.js';
 import { clamp, lerp, TAU, PHY } from './sim.js';
 
+// anything here can end up between the camera and Emmy, so all of it turns see-through when it does
+const lit=thinned(lit0), lit2=thinned(lit20), mesh=(g,m=lit)=>mesh0(g,m);
 const gold='#ffca48', red='#d31d32', mint='#8bffca', snow='#fffbed';
 function put(m,a,y,r) {
   m.position.set(Math.sin(a)*r,y,Math.cos(a)*r);
@@ -198,7 +200,7 @@ export function makeSpectacle(s,tree,place,low) {
       }
       if(s.pursuer) {
         const a=s.pursuer.th;
-        put(runner,a,s.pursuer.y+.18+Math.abs(Math.sin(t*8))*.27,s.R(s.pursuer.y)+4);
+        put(runner,a,s.pursuer.y+.18+Math.abs(Math.sin(t*8))*.27,s.R(s.pursuer.y)+(s.def.id==='northpole'?6.2:4)); // Santa climbs along behind, clear of the camera
         runner.rotation.y+=Math.PI; runner.rotation.z=Math.sin(t*8)*.12;
       }
       if(beam) {put(beam,s.search.th,H*.5,s.R(H*.5)+.45);beam.rotation.order='YXZ';beam.rotation.x=-Math.atan((s.R(0)-s.R(H))/H);}

@@ -1,8 +1,9 @@
 import { makeSpectacle } from './spectacle.js';
+import { makePals } from './pals.js';
 import { stories } from './mischief.js';
 import { album, result, completed, postcard, WARDROBE } from './collection.js';
 // Emmy Loves Christmas!: loop, camera, input, menus. The shooter parts live in pov.js.
-import { T, clock, px, roomMap, dispose, rgb, see, feetAt } from './gfx.js';
+import { T, clock, px, roomMap, dispose, rgb, see, feetAt, rimLight, edge } from './gfx.js';
 import { Sim, PHY, TYPES, clamp, lerp, wrap, TAU } from './sim.js';
 import { LEVELS, COMBOS, FALLS, TIPS } from './levels.js';
 import { makeEmmy } from './emmy.js';
@@ -43,7 +44,7 @@ const pov = makePov({ canvas, $, audio, world, touchy: () => touchy });
 
 // ---------- state
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let spectacle, elapsed=0, reportData=null, photoAngle=0, photoPose=0, pine=false, grabFrame=false;
+let spectacle, pals=null, elapsed=0, reportData=null, photoAngle=0, photoPose=0, pine=false, grabFrame=false;
 let box = null, mode = 'title', level = 0, def = LEVELS[0], sim, tree, place, emmy, fx, snow, T0 = 0, acc = 0, slow = 1, slowT = 0, shake = 0, sagNow = 0, panic = 0, modeT = 0, looks = 0, photo = null, after = null, settle = 1, nag = 0, chat = 12;
 let kind = '', coach = null, gymRoom = null, nap = null, awake = null; // kind: '' is the tree, 'gym' jumping practice, 'nap' nap time
 const cam = { th: 0, y: 4, d: 11, lead: 0, px: 0, py: 0, pz: 0 }, prev = { th: 0, y: 0, r: 7 };
@@ -74,6 +75,7 @@ function load(i, what = '') {
   if (kind === 'gym') { sim.arena.enter(sim); coach = new Practice(sim.arena, save.gym); save.gym = coach.best; gymRoom = makeGym(place.group, sim, coach); }
   if (kind === 'nap') nap = makeNap({ room: place.group, hemi, key, audio, veil: $('veil'), caption: $('napText') });
   captureRoom();
+  pals?.dispose(); pals=makePals(sim,def,tree.group,place.group);
   spectacle=makeSpectacle(sim,tree,place,lowEnd); emmy = makeEmmy(kind === 'gym' ? (coach.complete ? 'champ' : 'gym') : nap ? null : save.gear||def.gear); world.add(emmy.root); fx = makeFx(world);
   pov.fresh(sim); clearKeys(); snow = makeSnow(Math.round((lowEnd ? 420 : coarse ? 650 : 1000) * (def.snow || 0.001)) || 1); snow.visible = def.snow > 0.05; scene.add(snow);
   box = null; document.querySelectorAll('#pops b').forEach(b => b.getAnimations().forEach(a => a.cancel()));
@@ -81,7 +83,7 @@ function load(i, what = '') {
 }
 
 // ---------- screens
-const show = id => { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('show', s.id === id); const play = !id; $('hud').hidden = !(play || id === 'pause'); $('hud').classList.remove('finale'); $('touch').hidden = !(play && touchy); };
+const show = id => { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('show', s.id === id); const play = !id; const bow = play && sim.cat.state === 'star'; $('hud').hidden = !(play || id === 'pause'); $('hud').classList.toggle('finale', bow); $('touch').hidden = !(play && touchy) || bow; };
 function go(m) { mode = m; modeT = 0; }
 function toTitle() { load(0); go('title'); show('title'); audio.play('silent'); audio.duck(1); }
 function toMap() { $('iris').className = ''; world.quaternion.identity(); elapsed=0; go('map'); show('map'); doors(); audio.play('silent'); audio.duck(1); }
@@ -118,14 +120,14 @@ function toggleExplore() {
   }
 }
 function retry() { const roaming=sim.roaming; pov.lock(); swoopQ.copy(camera.quaternion); $('iris').className = ''; load(level); if(roaming && mode==='pause') toggleExplore(); sim.idle = false; go('swoop'); show(null); hud(true); swoop0.copy(camera.position); audio.play(def.song); audio.duck(1); audio.tempo(1); }
-function pause() { if (mode !== 'play' && mode !== 'swoop') return; if(sim.cat.state==='star') return; go('pause'); pov.free(); show('pause'); $('restart').textContent = coach ? 'Back to the mat' : 'Start this tree again'; $('quit').textContent = coach ? 'Back to the title' : 'Back to Tree Tour'; $('help').hidden = !!coach; $('help').classList.toggle('thumbs', touchy);
+function pause() { if (mode !== 'play' && mode !== 'swoop') return; go('pause'); pov.free(); show('pause'); $('restart').textContent = coach ? 'Back to the mat' : 'Start this tree again'; $('quit').textContent = coach ? 'Back to the title' : 'Back to Tree Tour'; $('help').hidden = !!coach; $('help').classList.toggle('thumbs', touchy);
   $('resume').textContent=coach?'Keep practicing':sim.roaming?(sim.arena.ice?'Keep skating':'Keep exploring'):'Keep climbing';
   $('pauseTip').textContent=coach?practiceTip():sim.roaming?'Collect three golden fish. Jump toward the trunk or use Back to tree to climb.':pick(TIPS); audio.duck(0.3); clearKeys(); $('resume').focus({ preventScroll: true }); }
 const practiceTip = () => (touchy ? 'Tap Jump twice, then hold it to glide. Hold Pounce and let go for the biggest jump.' : 'Press Space twice, then hold it to glide. Hold V and let go for the biggest jump. R takes you back to your last jump.');
 function resume() { pov.lock(); go('play'); show(null); audio.duck(1); canvas.focus?.(); }
 function finish(won) {
   pov.free();
-  const s = sim, old = s.maximum ? {score:save.arcade[def.id]||0} : save.best[def.id], bonus = won ? Math.max(0, Math.round((def.par * 1.6 - (s.time-s.exploreTime)) * 20)) + s.tries * 400 : 0, score = s.score + bonus, last = level === LEVELS.length - 1;
+  const s = sim, old = s.maximum ? save.arcade[def.id] && {score:save.arcade[def.id]} : save.best[def.id], bonus = won ? Math.max(0, Math.round((def.par * 1.6 - (s.time-s.exploreTime)) * 20)) + s.tries * 400 : 0, score = s.score + bonus, last = level === LEVELS.length - 1;
   $('rTry').hidden=!won||s.maximum||!!old; // a brand new outfit can go on right away
   $('rBonus').textContent=result(s,save,score,won);
   if(won) save.open=Math.max(save.open,Math.min(LEVELS.length,level+2));
@@ -145,7 +147,7 @@ function dressed() { const o = opener; go(o.mode); modeT = o.t; show(o.mode); em
 function wearing() { const o = WARDROBE.find(w => w.id === (save.gear || def.gear)); $('cardShot').src = wardrobe().portrait(o.id); $('cardWear').textContent = o.name; }
 const click = (id, fn) => { $(id).onclick = () => { audio.start(); audio.fx('click'); fn(); }; };
 click('exploreBtn',()=>{toggleExplore();begin();});
-$('roamBtn').onclick=()=>{if(mode==='play') toggleExplore();};
+$('roamBtn').onclick=()=>{$('roamBtn').blur();if(mode==='play') toggleExplore();}; // or Enter, which coughs, would press it again
 const leave = on => { if (!photo) on(); else if (photo.t < 0) morph(on); else { after = on; photo.t = photo.len; } }; // the photograph wakes up first
 click('playBtn', () => leave(() => { if (save.open > 1 || Object.keys(save.best).length) toMap(); else brief(0); })); click('gymBtn', () => leave(practice)); click('napBtn', () => leave(snooze));
 click('napWake', wake); click('napNext', () => { stir(); nap.skip(); }); click('napSound', () => { stir(); $('mute').click(); $('napSound').textContent = $('mute').textContent; }); click('mapBack', toTitle); click('goBtn', begin); click('pauseBtn', pause); click('resume', resume); click('restart', () => { if (!coach) return retry(); coach.row = 0; sim.arena.mark = null; sim.arena.enter(sim); pov.face(sim); resume(); }); click('quit', () => (coach ? toTitle() : toMap())); click('rAgain', retry); click('rMap', toMap); click('endMap', toMap);
@@ -224,7 +226,7 @@ function sights(on) {
   if (coach) { const p = live && coach.target; if (p) arrow('guide', p.x, p.y + 1.2, p.z); else arrow('guide'); arrow('threat'); return; }
   const a = $('aim'), h = pov.hot; a.className = h ? 'hot' : ''; a.style.transform = `translate(${(pov.look.ax * 0.5 + 0.5) * innerWidth}px, ${(0.5 - pov.look.ay * 0.5) * innerHeight}px)`; const k = pov.ammo + (pov.licking ? 'l' : ''); if (k !== ammoWas) { ammoWas = k; [...$('ammo').querySelectorAll('i')].forEach((e, i) => e.classList.toggle('off', i >= pov.ammo)); $('ammo').classList.toggle('lick', pov.licking); }
   const s = sim, c = s.cat, n = s.next, top = c.pad === s.crown; if (!live || sim.roaming) { arrow('guide'); arrow('threat'); return; }
-  const r = s.R(clamp(n.y, 0, s.H)) + 0.8, th = n.ring ? c.th + Math.sign(c.vx || 1) * 0.1 : n.th; if (top) arrow('guide', 0, s.H + 2.7, 0); else arrow('guide', Math.sin(th) * r, n.y + 0.9, Math.cos(th) * r);
+  const r = s.R(clamp(n.y, 0, s.H)) + 0.8 - (n.in || 0), th = n.ring ? c.th + Math.sign(c.vx || 1) * 0.1 : n.th; if (top) arrow('guide', 0, s.H + 2.7, 0); else arrow('guide', Math.sin(th) * r, n.y + 0.9, Math.cos(th) * r);
   if (s.lob) { const [x, y, z] = s.lobAt(s.lob); arrow('threat', x, y, z); } else { const b = s.haz.find(q => q.kind === 'bird' && !q.dead && Math.abs(q.y - c.y - 0.5) < 1.6 && Math.abs(s.dx(q.th, q.y)) < 6 && s.dx(q.th, q.y) * q.spd < 0); if (b) { const q = s.R(clamp(b.y, 0, s.H)) + PHY.off; arrow('threat', Math.sin(b.th) * q, b.y, Math.cos(b.th) * q); } else arrow('threat'); }
 }
 function arrow(id, x, y, z) {
@@ -327,6 +329,19 @@ const EV = {
     mew(1); pop(e.n===3?'All three fish!':'Yum!',c.th,c.y+1.4,c.r);
     fx.burst(e.p.x,e.p.y+1,e.p.z,24,{s:3,up:3,size:.18,t:.7,cols:GLIT});
   },
+  // Gravy
+  belly(e, c) { audio.fx('oof'); tree.bump(e.g.p, 12); emmy.land(9); pop(e.g.hits > 1 ? 'Boing!' : 'Boing! +80', c.th, c.y + 1.5, c.r, { c: '#ffd24a', s: 1.3 }); if (e.g.hits === 1) say('Gravy has been used as a trampoline. Gravy does not mind.', 1); },
+  gravy(e) { if (e.n === 1) say('Gravy is up here now. Nobody saw him move.'); },
+  shove(e, c) { audio.fx('mrrp'); pop(pick(['Fine.', 'If I must.', '*sigh*']), e.th, e.y + 0.6, c.r, { c: '#ffd9a8' }); say('Gravy has moved. This happens once a year.', 1); },
+  grumble(e, c) { audio.fx('mrrp'); pop(pick(['mrrp.', 'five more minutes', 'no.', 'I live here']), e.th, e.y + 0.7, c.r, { c: '#ffd9a8' }); },
+  // Biscuit
+  bark(e) { const near = clamp(1.15 - Math.hypot(camera.position.x - Math.sin(e.th) * e.r, camera.position.z - Math.cos(e.th) * e.r) / 34, 0.2, 1); audio.fx('bark', { n: e.n, v: near }); pop(e.n > 1 ? 'WOOF! WOOF!' : 'Boof.', e.th, e.y + 0.7, e.r, { c: '#ffe0b0', s: 0.9 + e.n * 0.2 }); if (e.n === 1 && !said.has('dog')) { said.add('dog'); say('Biscuit tolerates cats. From over there.', 1); } },
+  chase() { mew(2); say(pick(['Biscuit has reconsidered. Run!', 'Too close! Get up on something!', 'Biscuit would like a word. Up, up, up!']), 1); },
+  phew(e, c) { pop(e.n > 3 ? 'Close one!' : 'Close one! +80', c.th, c.y + 1.6, c.r, { c: '#a8f0c0', s: 1.3 }); },
+  thump(e) { audio.fx('drum'); shake = 0.3; fx.burst(...at(e.th, 1.2, e.r), 16, { s: 3, up: 3, size: 0.18, t: 0.8, cols: def.pal.tree }); if (e.n) say('Biscuit hit the tree. Biscuit is helping.', 1); },
+  lick(e, c) { audio.fx('slurp'); mew(1); emmy.land(6); pop('Slobbered!', c.th, c.y + 1.7, c.r, { c: '#9fdcff', s: 1.5 }); fx.burst(...at(c.th, c.y + 0.7, c.r), 16, { s: 3, up: 3, size: 0.14, t: 0.7, cols: ['#9fdcff', '#ffffff'] }); say('Caught, and licked. Emmy will never be dry again.', 1); },
+  boop(e) { audio.fx('squeak'); pop('Boop.', e.th, e.y + 0.8, e.r, { c: '#ffd24a', s: 1.3 }); say('Right on the nose. Biscuit needs a moment.', 1); },
+  bored() { say('Biscuit forgot what he was doing.', 1); },
   charged(e,c){EV.jump({},c);pop('Pounce!',c.th,c.y+1.2,c.r);},
   wave(e){spectacle.wave(e);shake=reduced?0:.12;pop('Shockwave!',e.th,e.y,sim.R(e.y)+.5);},
   thaw(e){pop('Spring loaded!',e.o.th,e.o.y,sim.R(e.o.y)+.5);},
@@ -392,8 +407,8 @@ function shoot(dt, t) {
   const c = sim.cat, wide = portrait ? 1.32 : 1;
   if (mode === 'nap') { nap.view(V, W, portrait); if (Math.abs(camera.fov - 40) > 0.05) lens(40); camera.position.copy(V); camera.lookAt(W); key.position.set(V.x * 0.6, V.y + 9, V.z * 0.6); key.target.position.copy(W); return; }
   if (mode==='studio') {
-    const a=c.th+photoAngle, d=portrait?4.25:3.45;
-    W.copy(emmy.root.position); W.y+=1.02;
+    const a=c.th+photoAngle, d=(portrait?4.25:3.45)*size;
+    W.copy(emmy.root.position); W.y+=1.02*size;
     V.set(W.x+Math.sin(a)*d,W.y+.36,W.z+Math.cos(a)*d);
     V.applyQuaternion(world.quaternion);W.applyQuaternion(world.quaternion);
   }
@@ -402,9 +417,9 @@ function shoot(dt, t) {
   else if (mode === 'card') { // the postcard: tree in the middle, landmark over its shoulder
     const k = ease(Math.min(1, modeT / 7)), a = (def.view || 0) + lerp(1.0, portrait ? 0.3 : 0.5, k) + Math.sin(modeT * 0.15) * 0.05, r = def.inside ? 23 : 25.5, y = lerp(sim.H * 0.5, 8.5, k), side = portrait ? 1.5 : 1; V.set(Math.sin(a) * r, y, Math.cos(a) * r); W.set(Math.cos(a) * side, y + (portrait ? -1.5 : 4.2), -Math.sin(a) * side);
   }
-  else if (c.state === 'star' || c.state === 'win' || mode === 'win' || mode === 'report' || mode === 'end') { const H = sim.H, down = sim.star.s === 1 && c.state === 'star', a = cam.th + (cam.spin = (cam.spin || 0) + dt * (mode === 'end' ? 0.035 : 0.22)), D = (mode === 'end' ? 7.4 : 8.2) * wide; if (c.state === 'star' && c.t < 0.1) cam.spin = 0; V.set(Math.sin(a) * D, H + 4.4, Math.cos(a) * D); W.set(0, H + 2.5, 0); if (down) { const k = clamp((sim.star.y < H ? (H - sim.star.y) / 9 : 0), 0, 1); W.lerp(new T.Vector3(sim.star.x, sim.star.y, sim.star.z), ease(k) * 0.85); } if (mode === 'report' || mode === 'end') W.y -= portrait ? 1.6 : 0; if (mode === 'end' && !portrait) { const o = 1.9 * clamp(camera.aspect / 1.4, 1, 1.55); W.x -= Math.cos(a) * o; W.z += Math.sin(a) * o; } }
+  else if (c.state === 'star' || c.state === 'win' || mode === 'win' || mode === 'report' || mode === 'end') { const H = sim.H, down = sim.star.s === 1 && c.state === 'star', a = cam.th + (cam.spin = (cam.spin || 0) + dt * (mode === 'pause' ? 0 : mode === 'end' ? 0.035 : 0.22)), D = (mode === 'end' ? 7.4 : 8.2) * wide; if (c.state === 'star' && c.t < 0.1) cam.spin = 0; V.set(Math.sin(a) * D, H + 4.4, Math.cos(a) * D); W.set(0, H + 2.5, 0); if (down) { const k = clamp((sim.star.y < H ? (H - sim.star.y) / 9 : 0), 0, 1); W.lerp(new T.Vector3(sim.star.x, sim.star.y, sim.star.z), ease(k) * 0.85); } if (mode === 'report' || mode === 'end') W.y -= portrait ? 1.6 : 0; if (mode === 'end' && !portrait) { const o = 1.9 * clamp(camera.aspect / 1.4, 1, 1.55); W.x -= Math.cos(a) * o; W.z += Math.sin(a) * o; } }
   else chase(dt, c, V);
-  if(elapsed>0 && ['play','win','report'].includes(mode) && c.won){
+  if(elapsed>0 && ['play','pause','win','report'].includes(mode) && c.won){
     const k=ease(clamp(elapsed/1.3,0,1));
     if(level===0){
       V.lerp(AX.set(23,10,1),k);W.lerp(AX.set(0,5,13),k);
@@ -418,13 +433,14 @@ function shoot(dt, t) {
   }
   const fov = camera.userData.fov + (mode === 'card' ? 17 : mode === 'map' ? 12 : mode === 'swoop' ? 17 * (1 - ease(clamp(modeT / 1.5, 0, 1))) : 0); if (Math.abs(fov - camera.fov) > 0.05) lens(fov);
   if (mode === 'swoop') { const k = ease(clamp(modeT / 1.5, 0, 1)), a0 = Math.atan2(swoop0.x, swoop0.z), r0 = Math.hypot(swoop0.x, swoop0.z), a1 = Math.atan2(V.x, V.z), r1 = Math.hypot(V.x, V.z), a = a0 + wrap(a1 - a0) * k, r = lerp(r0, r1, k); V.set(Math.sin(a) * r, lerp(swoop0.y, V.y, k), Math.cos(a) * r); }
-  if (!elapsed && (mode === 'play' || mode === 'win')) { V.applyQuaternion(world.quaternion); W.applyQuaternion(world.quaternion); }
+  if (!elapsed && (mode === 'play' || mode === 'pause' || mode === 'win')) { V.applyQuaternion(world.quaternion); W.applyQuaternion(world.quaternion); }
   if (!reduced && shake > 0) { shake = Math.max(0, shake - dt * 0.9); V.x += (Math.random() - 0.5) * shake * 0.7; V.y += (Math.random() - 0.5) * shake * 0.7; }
   camera.position.copy(V); camera.lookAt(W); if (cutT < 0.55) { cutT += dt; const k = ease(clamp(cutT / 0.55, 0, 1)); Q1.copy(camera.quaternion); camera.position.lerpVectors(cut0, V, k); camera.quaternion.slerpQuaternions(cutQ, Q1, k); } const a = Math.atan2(V.x, V.z) - 0.62; key.position.set(Math.sin(a) * 20, V.y + 17, Math.cos(a) * 20); key.target.position.set(0, V.y - 1, 0);
 }
 
 // ---------- the loop
-const STEP = 1 / 120, pose = {}, lane = (x, y) => sim.lane(x, y); let lastT = 0, frames = 0, spent = 0, calm = 0;
+const STEP = 1 / 120, pose = {}, lane = (x, y) => sim.lane(x * size, y * size) / size; let lastT = 0, frames = 0, spent = 0, calm = 0;
+let size = 1; // on the tree and round the room she is drawn a fifth smaller, so the tree is that much bigger
 function frame(now) {
   requestAnimationFrame(frame); const raw = (now - lastT) / 1000; lastT = now; if (!(raw > 0)) return; const dt = Math.min(raw, 0.05); tuneUp(raw); if (!sim) return;
   read(dt); if (mode === 'closet') { T0 += dt; clock.value = T0; closet.draw(dt, T0); return; }
@@ -450,7 +466,7 @@ function frame(now) {
   spectacle.update(T0,g,elapsed,mode==='play' && c.state==='play', mode==='studio',camera);
   sim.idle=!['play','swoop','pause'].includes(mode);
   if (blackout > 0) { blackout -= dt; tree.dim(Math.random() < 0.5 ? 0.15 : clamp(1.2 - blackout, 0, 1)); if (blackout <= 0) tree.dim(1); }
-  const first = fp(); sagNow = tree.update(sim, T0, g * slow, camera); panic = Math.max(0, panic - dt * 0.12); place.update(T0, g, { roaming:sim.roaming, panic:Math.min(1,panic+sim.percent*.008) }); fx.update(g * slow);
+  const first = fp(); sagNow = tree.update(sim, T0, g * slow, camera); panic = Math.max(0, panic - dt * 0.12); pals.update(T0, Math.min(g, 0.05), !kind || kind === 'nap', tree.sagOf); place.update(T0, g, { roaming:sim.roaming, panic:Math.min(1,panic+sim.percent*.008) }); fx.update(g * slow);
   // Emmy herself
   const top = c.state === 'win' || (c.state === 'star' && c.t > 0.56), idle = mode === 'title' || mode === 'card' || mode === 'map'; Object.assign(pose, { mode: c.state === 'tumble' ? 'tumble' : top || idle ? 'sit' : 'play', vx: c.vx, vy: c.state === 'star' ? 6 : c.vy, face: c.face, on: !!c.pad, glide: c.gliding, flip: c.flip, swat: c.swatT, stun: c.stun, zoom: c.zoom, th, look: 0, turn: 0.35, wink: false, hang: c.hang && c.state === 'play' ? c.hang.k || 0 : -1, ooze: !!c.skip && c.vy < 0 && !c.pad && !c.hang, wood: !!c.pad && !c.pad.ring && c.pad.kind !== 'ground', lane, aim: first ? pov.look : null, cough: first ? pov.kick : 0, lick: first && pov.licking, busy: pov.look.quiet < 1.2 });
   pose.heading=sim.roaming && mode!=='studio'?sim.arena.yaw:null;
@@ -464,6 +480,8 @@ function frame(now) {
   if (mode === 'title') { const p = sim.main[1]; ey = p.y; er = sim.R(p.y) + PHY.off; eth = p.th; pose.th = eth; const k = photo ? 0 : ease(settle); pose.turn = lerp(Math.atan2(camera.position.x, camera.position.z) - eth, portrait ? -.22 : -.86, k); looks = Math.max(0, looks - dt); pose.look = (mouse*.34+(portrait?.2:.52))*k; pose.calm = 1 - k; pose.zoom = looks; } if (top) { pose.th = camera.position.x || camera.position.z ? Math.atan2(camera.position.x, camera.position.z) : 0; pose.turn = 0.2; }
   if (box && Math.random() < dt * 1.4) fx.burst((Math.random() - 0.5) * 9, sim.H + 5 + Math.random() * 3, (Math.random() - 0.5) * 9, 26, { s: 5, up: 1, size: 0.26, t: 1.5, g: 4, cols: GLIT });
   if (nap) { Object.assign(pose, { mode: 'nap', nap: nap.pose, breath: nap.breath, heading: nap.spot.yaw, vx: 0, on: true, lick: false }); eth = Math.atan2(nap.spot.x, nap.spot.z); er = Math.hypot(nap.spot.x, nap.spot.z); ey = nap.spot.y; }
+  size = kind || ['title', 'card', 'map', 'album'].includes(mode) ? 1 : 0.82; emmy.root.scale.setScalar(size); if (c.hang && c.state === 'play') { const k = c.hang.k || 0; const low = 1 - k * k * (3 - 2 * k); ey += sim.phy.arms * (1 - size) * low; er += 0.3 * low; } // she hangs on the outside of the branch
+  rimLight.value.set('#ffe6bd').multiplyScalar(size < 1 ? 0.62 : 0);
   emmy.root.position.set(Math.sin(eth) * er, ey, Math.cos(eth) * er);
   const boxed=level===0 && elapsed>1.45 && ['play','win','report'].includes(mode);
   if(boxed){
@@ -473,8 +491,9 @@ function frame(now) {
   } else emmy.root.quaternion.identity(); emmy.root.visible = !(photo && !photo.wiping && mode === 'title') && !(c.inv > 0 && c.state === 'play' && live && Math.sin(T0 * 34) > 0.55 && c.stun <= 0); emmy.update(Math.max(1e-4, (mode==='studio'?dt:g) * (slow < 1 ? 0.5 : 1)), T0, pose);
   if(boxed)emmy.root.quaternion.premultiply(Qi.copy(world.quaternion).invert());
   Object.assign(eye, { th, y, r }); if (c.zoom > 0 && live) { fx.burst(...at(c.th + (Math.random() - 0.5) * 0.6, c.y + 0.4 + Math.random() * 2, c.r + 0.6), 1, { s: 0.8, up: 0.8, size: 0.24, t: 0.6, g: 1, cols: ['#6fe08a', '#ffd24a', '#7ac0ff', '#ff8fb0'] }); if (c.zoom < 0.05) audio.tempo(1); } else if (c.zoom <= 0 && c.zoom > -0.05) audio.tempo(1);
-  tree.part(emmy.root.position.x, emmy.root.position.y, emmy.root.position.z, mode === 'title' || mode === 'card' || mode === 'map' ? 0 : 0.55);
-  shoot(dt, T0); see.value.w = -1; if (first || mode==='studio') { camera.updateMatrixWorld(); if (first && mode==='play' && !coach && pov.shoot(dt * slow, sim, camera, Qi.copy(world.quaternion).invert(), emmy.mouth(M1))) { M1.applyQuaternion(Qi); fx.burst(M1.x, M1.y, M1.z, 6, { s: 2.2, up: 1.4, size: 0.1, t: 0.4, g: 6, cols: ['#7d7263', '#d9cdb9', '#ffffff'] }); } V.copy(emmy.root.position); V.y += 0.6; V.applyQuaternion(world.quaternion).applyMatrix4(camera.matrixWorldInverse); see.value.set(V.x,V.y,V.z,mode==='studio'?0:see.inside); if (sim.roaming) { const h = camera.position.y - emmy.root.position.y; V.set(0, 1, 0).applyQuaternion(QF.copy(camera.quaternion).invert()); feetAt.value.set(V.x, V.y, V.z, h > 0.4 ? h : 99); } } pov.fur(sim, T0); sights(first); const u = snow.material.uniforms; u.uC.value.copy(camera.position); if (snow.visible) { windX += sim.wind * g * 3.2; u.uW.value = windX; u.uX.value.set(Math.cos(cam.th), -Math.sin(cam.th)); }
+  edge.value += ((c.pad || sim.roaming ? 0.32 : 0.05) - edge.value) * (1 - Math.exp(-dt * 12));
+  tree.part(emmy.root.position.x, emmy.root.position.y, emmy.root.position.z, mode === 'title' || mode === 'card' || mode === 'map' ? 0 : 0.55 + c.in * 0.3);
+  shoot(dt, T0); see.value.w = -1; if (first || mode==='studio') { camera.updateMatrixWorld(); if (first && mode==='play' && !coach && pov.shoot(dt * slow, sim, camera, Qi.copy(world.quaternion).invert(), emmy.mouth(M1))) { M1.applyQuaternion(Qi); fx.burst(M1.x, M1.y, M1.z, 6, { s: 2.2, up: 1.4, size: 0.1, t: 0.4, g: 6, cols: ['#7d7263', '#d9cdb9', '#ffffff'] }); } V.copy(emmy.root.position); V.y += 0.62 * size; V.applyQuaternion(world.quaternion).applyMatrix4(camera.matrixWorldInverse); see.value.set(V.x,V.y,V.z,mode==='studio'?0:see.inside); if (sim.roaming) { const h = camera.position.y - emmy.root.position.y; V.set(0, 1, 0).applyQuaternion(QF.copy(camera.quaternion).invert()); feetAt.value.set(V.x, V.y, V.z, h > 0.4 ? h : 99); } } pov.fur(sim, T0); sights(first); const u = snow.material.uniforms; u.uC.value.copy(camera.position); if (snow.visible) { windX += sim.wind * g * 3.2; u.uW.value = windX; u.uX.value.set(Math.cos(cam.th), -Math.sin(cam.th)); }
   if (live || mode === 'swoop') { hud(); if (sayT > 0 && (sayT -= dt) <= 0) $('say').classList.remove('on'); sayQ -= dt; if (mode === 'play' && !sim.roaming && c.state==='play' && (calm += dt) > 13) { calm = 0; heckle(); } }
   if (mode === 'win' && modeT > 3.4) { go('report'); finish(true); } if (mode === 'over' && modeT > 1.1) { go('report'); finish(false); }
   renderer.render(scene, camera);
