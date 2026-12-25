@@ -123,3 +123,19 @@ test('souvenirs persist on a loss, normal and Maximum Mayhem records stay separa
   assert.equal(records.best.home.score, 200);
   assert.ok(nineLives(records));
 });
+
+test('with thumbs a quick tap is a whole, higher jump', () => {
+  const top = (easy, held) => { const s = game(); s.easy = easy; let y = 0;
+    for (let i = 0; i < 120; i++) { s.step(dt, { x: 0, jumpP: !i, jump: i < held }); y = Math.max(y, s.cat.y); } return y; };
+  assert.ok(top(true, 6) > 3);
+  assert.ok(Math.abs(top(true, 6) - top(true, 120)) < .02);
+  assert.ok(top(false, 6) < top(false, 120) - .5); // on keys, a short press is still a short hop
+});
+
+test('with thumbs she stops at the tip of a branch, and can still jump or slip off', () => {
+  const s = game(), c = s.cat, p = s.main.find(p => p.kind === 'branch' && !p.mv);
+  s.easy = true; s.haz = []; Object.assign(c, { pad: p, th: p.th, y: s.top(p, p.th), safeY: p.y });
+  const walk = (n, inp) => { for (let i = 0; i < n; i++) s.step(dt, { ...inp, x: s.assist(1), downP: inp.downP && !i }); };
+  walk(180, {}); assert.equal(c.pad, p); assert.ok(-s.dx(p.th, p.y) > p.w * .8);
+  walk(4, { downP: true }); assert.notEqual(c.pad, p);
+});

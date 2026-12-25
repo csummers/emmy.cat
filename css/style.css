@@ -101,8 +101,13 @@ dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 
 #hint:empty {display:none}
 #hud.finale > :not(.mid) {visibility:hidden}
 #touch #centerBtn {width:48px;height:48px;left:var(--l);bottom:calc(var(--b) + 165px);font-size:28px}
-#touch #pawBtn {width:70px;height:70px;right:calc(var(--r) + 94px);bottom:calc(var(--b) + 101px);background:#80501c}
-#touch #chargeBtn {width:68px;height:68px;right:calc(var(--r) + 10px);bottom:calc(var(--b) + 114px)}
+/* Jump is the one she needs most: big, with a tap zone past its edge, and the rest fan out around it */
+#touch #jumpBtn {width:120px;height:120px;font-size:17px}
+#touch #jumpBtn svg {width:42px}
+#touch #jumpBtn::after {content:'';position:absolute;inset:-10px -20px -24px -10px;border-radius:70px 0 0 70px}
+#touch #swatBtn {width:72px;height:72px;right:calc(var(--r) + 136px);bottom:calc(var(--b) + 14px)}
+#touch #pawBtn {width:66px;height:66px;right:calc(var(--r) + 107px);bottom:calc(var(--b) + 115px);background:#80501c}
+#touch #chargeBtn {width:64px;height:64px;right:calc(var(--r) + 20px);bottom:calc(var(--b) + 148px)}
 #touch #slipBtn {right:calc(var(--r) + 181px);bottom:calc(var(--b) + 106px);width:48px;height:48px}
 #touch .dn {filter:brightness(1.4);transform:scale(.94)}
 #album {place-items:center;background:#071912ad}
@@ -149,7 +154,7 @@ dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 
   #help {grid-column:1/-1}
 }
 @media(max-width:420px) {
-  #touch #slipBtn {right:calc(var(--r) + 24px);bottom:calc(var(--b) + 190px)}
+  #touch #slipBtn {right:calc(var(--r) + 28px);bottom:calc(var(--b) + 226px)}
 
 
   #touch #stick {scale:.78;transform-origin:bottom left}

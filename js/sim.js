@@ -18,6 +18,8 @@ export const PHY = {
   glideV: 2.5, glideT: 0.95, coyote: 0.2, buffer: 0.18,
   spring: 18.2, wreath: 14.6, fall: 7, off: 0.45, reach: 0.92, arms: 0.95, grab: 0.8,
 };
+// Thumbs get a higher jump, more time to press and a longer reach.
+export const TOUCH = { ...PHY, jump: 14.2, jump2: 12.8, coyote: 0.3, buffer: 0.28, glideT: 1.3, arms: 1.15, grab: 1.05, iceAcc: 26, iceFric: 18 };
 export const POINTS = { bauble: 10, stripe: 15, cane: 15, flake: 20, bell: 25, ginger: 30, fish: 50, mouse: 50, special: 75, gold: 100, catnip: 50, pickle: 500 };
 export const TYPES = Object.keys(POINTS);
 const MIX = { bauble: 46, stripe: 16, bell: 9, cane: 9, flake: 6, ginger: 6, fish: 3, mouse: 3, special: 7, gold: 3 };
@@ -180,6 +182,7 @@ export class Sim {
     for (const o of this.orns) { this.place(o); o.homeTh=o.th; o.homeY=o.y; }
   }
   emit(t, o) { this.ev.push({ t, ...o }); }
+  get phy() { return this.easy ? TOUCH : PHY; } // easy: played with thumbs
   place(o) { const r = this.R(o.y) + PHY.off + 0.12; o.x = Math.sin(o.th) * r; o.z = Math.cos(o.th) * r; }
   dx(th, y = this.cat.y) { return wrap(th - this.cat.th) * this.R(y); }
   top(p, th = this.cat.th) { return p.y + bough(p, wrap(th - p.th) * this.R(p.y)); }
@@ -207,7 +210,7 @@ export class Sim {
     this.wave = Math.max(0,this.wave-dt);
     this.wobble *= Math.exp(-dt*2.5);
     c.glance = Math.max(0,c.glance-dt);
-    if (this.roaming) this.arena.step(this,dt,inp,PHY);
+    if (this.roaming) this.arena.step(this,dt,inp,this.phy);
     else if (c.state === 'play') { this.env(dt); encounter(this,dt); this.play(dt, inp); if (c.state === 'play') { this.touch(inp, dt); this.trouble(dt); this.scurry(dt); } }
     else if (c.state === 'tumble') this.tumble(dt);
     else if (c.state === 'star') this.pounce(dt);
@@ -260,7 +263,7 @@ export class Sim {
   }
 
   play(dt, inp) {
-    const c = this.cat, P = PHY, R = this.R(c.y);
+    const c = this.cat, P = this.phy, R = this.R(c.y);
     c.stun -= dt; c.inv -= dt; c.swatT -= dt; c.swatCd -= dt; c.hangCd -= dt; if (c.zoom > 0) c.zoom -= dt; if ((c.skipT -= dt) <= 0) c.skip = null;
     if (c.hang) return this.dangle(dt, inp);
     if (c.pad && c.stun<=0 && inp.charge) c.charge=Math.min(1,c.charge+dt*1.55);
@@ -301,8 +304,8 @@ export class Sim {
       else if (!c.pad) { c.vy = Math.min(c.vy, -9); c.held = false; }
     }
     if (c.buf > 0 && c.stun <= 0) {
-      if (c.pad || c.coy > 0) { this.emit('jump', { p: c.pad }); c.last=c.pad; c.vy = P.jump; c.pad = null; c.coy = 0; c.buf = 0; c.held = true; c.free = false; c.jumps = 1; c.glide = P.glideT; }
-      else if (c.jumps > 0) { c.jumps--; c.vy = P.jump2; c.buf = 0; c.held = true; c.free = false; c.flip = 1; c.glide = P.glideT; this.emit('jump2'); }
+      if (c.pad || c.coy > 0) { this.emit('jump', { p: c.pad }); c.last=c.pad; c.vy = P.jump; c.pad = null; c.coy = 0; c.buf = 0; c.held = true; c.free = !!this.easy; c.jumps = 1; c.glide = P.glideT; } // with thumbs, a tap is a whole jump
+      else if (c.jumps > 0) { c.jumps--; c.vy = P.jump2; c.buf = 0; c.held = true; c.free = !!this.easy; c.flip = 1; c.glide = P.glideT; this.emit('jump2'); }
     }
     c.gliding = false;
     if (!c.pad) {
@@ -337,20 +340,20 @@ export class Sim {
 
   // holding on by two paws: a wobble, then up and over, unless somebody presses something
   dangle(dt, inp) {
-    const c = this.cat, h = c.hang, p = h.p, P = PHY; h.t += dt; c.vx = c.vy = 0; c.coy = 0; c.th += p.dth;
+    const c = this.cat, h = c.hang, p = h.p, P = this.phy; h.t += dt; c.vx = c.vy = 0; c.coy = 0; c.th += p.dth;
     const x = this.dx(p.th, p.y), lim = p.w - 0.15; if (Math.abs(x) > lim) c.th += Math.sign(x) * Math.min(Math.abs(x) - lim, 3 * dt) / this.R(c.y);
     const ty = this.top(p), k = clamp((h.t - 0.2) / 0.24, 0, 1), e = k * k * (3 - 2 * k); h.k = k; c.y = ty - P.arms * (1 - e); c.r = this.R(c.y) + P.off;
     if (inp.jumpP) c.buf = P.buffer; else c.buf -= dt;
     const let_go = () => { c.hang = null; c.hangCd = 0.45; c.skip = p; c.skipT = 0.3; };
     if (p.gone || c.stun > 0) return let_go();
     if (inp.downP) { let_go(); c.vy = -3; return; }
-    if (c.buf > 0 && h.t > 0.06) { c.hang = null; c.buf = 0; c.vy = P.jump; c.held = true; c.free = false; c.jumps = 1; c.hangCd = 0.2; this.emit('jump', { p }); return; }
+    if (c.buf > 0 && h.t > 0.06) { c.hang = null; c.buf = 0; c.vy = P.jump; c.held = true; c.free = !!this.easy; c.jumps = 1; c.hangCd = 0.2; this.emit('jump', { p }); return; }
     if (k >= 1) { c.hang = null; this.land(p, c.y); }
   }
 
   land(p, y0) {
     const c = this.cat, v = -c.vy, climb = this.top(p) - y0;
-    c.y = this.top(p); c.pad = p; c.vy = 0; c.jumps = 1; c.glide = PHY.glideT; c.flip = 0; c.safeY = p.y;
+    c.y = this.top(p); c.pad = p; c.vy = 0; c.jumps = 1; c.glide = this.phy.glideT; c.flip = 0; c.safeY = p.y;
     if (p.kind === 'spring') { c.pad = null; c.vy = PHY.spring; c.free = true; c.y += 0.02; this.emit('spring', { p }); this.mainHit(p); return; }
     this.emit(climb > 0.12 ? 'scramble' : 'land', { p, v });
     if (p.kind === 'twig' && p.t <= 0) { p.t = this.def.crumble || 0.9; this.emit('creak', { p }); }
@@ -503,10 +506,18 @@ export class Sim {
   }
   // a kind hand on the scruff: in the air, lean towards the branch she is obviously trying to land on
   assist(x) {
-    const c = this.cat; if (c.pad || c.hang || c.state !== 'play' || c.stun > 0) return x; let b = null, bd = 9;
-    for (const p of this.pads) { if (p.ring || p.gone || p === c.skip || (p === c.last && c.vy > 2) || p.y < c.y - 5 || p.y > c.y + (c.vy > 0 ? c.vy * c.vy / 62 + 0.5 : 0.3)) continue; const d = this.dx(p.th, p.y), e = Math.max(0, Math.abs(d) - p.w * 0.6), s = e + Math.max(0, c.y - p.y) * 0.45 - (p.main && p.y > c.safeY ? 0.7 : 0) + (x * d < -0.3 ? 3 : 0); if (e < 2.2 && s < bd) { bd = s; b = d - Math.sign(d) * Math.min(Math.abs(d), p.w * 0.6); } }
-    if (b === null || Math.abs(x) >= 0.25) return x; // her own idea always wins
-    return clamp(b * 1.5 - c.vx * 0.13, -1, 1) * 0.9;
+    const c = this.cat, easy = this.easy, push = Math.abs(x) >= 0.25; if (c.hang || c.state !== 'play' || c.stun > 0) return x;
+    if (c.pad) { // thumbs run off branches by accident, so she stops at the tip: jump or slip to leave
+      if (easy && !c.pad.ring && x) { const left = c.pad.w - 0.12 + Math.sign(x) * this.dx(c.pad.th, c.pad.y); return Math.sign(x) * Math.min(Math.abs(x), Math.max(0, left * 2.4)); }
+      return x;
+    }
+    let b = null, bd = 9; const low = easy && push && c.y > c.safeY - 0.4; // while she is going up, nothing below holds her back
+    for (const p of this.pads) { if (p.ring || p.gone || p === c.skip || (p === c.last && c.vy > 2) || (low && p.y < c.safeY + 0.2) || p.y < c.y - 5 || p.y > c.y + (c.vy > 0 ? c.vy * c.vy / 62 + 0.5 : 0.3)) continue; const d = this.dx(p.th, p.y), e = Math.max(0, Math.abs(d) - p.w * 0.6), s = e + Math.max(0, c.y - p.y) * 0.45 - (p.main && p.y > c.safeY ? 0.7 : 0) + (x * d < -0.3 ? 3 : 0); if (e < 2.2 && s < bd) { bd = s; b = d - Math.sign(d) * Math.min(Math.abs(d), p.w * 0.6); } }
+    if (b === null) return x;
+    const lean = clamp(b * 1.5 - c.vx * 0.13, -1, 1) * 0.9;
+    if (!push) return lean;
+    // Her own idea wins, but a thumb that already points at a branch gets help stopping on it.
+    return easy && (Math.abs(b) < 0.3 || x * b > 0) ? lerp(x, lean, 0.7) : x;
   }
 
   hurt(dir, why) {

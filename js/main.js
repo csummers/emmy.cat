@@ -239,6 +239,7 @@ hold('jumpBtn', () => { if (mode === 'play') inp.jumpP = true; if (mode === 'swo
 let mouse = 0; addEventListener('contextmenu', e => { if (e.target === canvas || e.target.closest?.('#touch')) e.preventDefault(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.sleep(true); } else audio.sleep(false); });
 let turnV = 0;
 function read(dt) {
+  sim.easy = touchy; // a kinder climb for thumbs
   let st = (on('KeyD') ? 1 : 0) - (on('KeyA') ? 1 : 0), f = (on('KeyW') || on('ArrowUp') ? 1 : 0) - (on('KeyS') || on('ArrowDown') ? 1 : 0), tu = (on('ArrowRight') || on('KeyE') ? 1 : 0) - (on('ArrowLeft') || on('KeyQ') ? 1 : 0), j = JUMP.some(on); if (tch.x) st = tch.x; if (tch.y) f = tch.y; if (tch.jump) j = true;
   const g = navigator.getGamepads?.()?.[0];
   inp.charge=!!(on('KeyV')||tch.charge||g?.buttons[6]?.pressed);
