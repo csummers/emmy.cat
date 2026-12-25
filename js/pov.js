@@ -22,7 +22,7 @@ export function makePov({ canvas, $, audio, world, touchy }) {
         return;
       }
       const n = sim.next, s = Math.sign(sim.dx(n.th, n.y)) || 1; L.yaw = s * (HALF + 0.34); L.pitch = .16; L.roll = 0; L.dip = L.dipV = 0; F.fresh = true; },
-    turn(dx, dy) { aimTime=.95; L.yaw = wrap(L.yaw - dx); L.pitch = clamp(L.pitch - dy, -1.05, 1.1); if (Math.abs(dx) + Math.abs(dy) > 0.0004) L.quiet = 0; },
+    turn(dx, dy) { L.yaw = wrap(L.yaw - dx); L.pitch = clamp(L.pitch - dy, -1.05, 1.1); if (Math.abs(dx) + Math.abs(dy) > 0.0004) L.quiet = 0; },
     lock() { if (touchy()) return; try { const p = canvas.requestPointerLock?.(); p?.catch?.(() => {}); } catch { /* then the cursor does the looking */ } },
     free() { if (document.pointerLockElement) document.exitPointerLock(); },
     cursor(x, y) { mx = x; my = y; }, fire(v, at) { if(v) aimTime=1.15; held = v && !at; if (v) { once = true; tap = at || null; } }, groom() { if (ammo < CLIP && lick <= 0) { lick = 0.95; audio.fx('lick'); } },
@@ -36,7 +36,7 @@ export function makePov({ canvas, $, audio, world, touchy }) {
     },
     // looks where she is going when nobody is steering her head
     drift(dt, sim, moving, back) {
-      L.quiet += dt; aimTime=Math.max(0,aimTime-dt); if (sim.roaming || this.aiming || L.quiet < .7) return; const c = sim.cat, n = sim.next;
+      L.quiet += dt; aimTime=Math.max(0,aimTime-dt); if (locked || sim.roaming || this.aiming || L.quiet < .7) return; /* a captured mouse is the player's to aim */ const c = sim.cat, n = sim.next;
       const up = n === sim.crown && c.pad === n ? sim.H + 2.7 - c.y - 1 : n.y - c.y - 0.3, d = n.ring ? 2 : Math.abs(sim.dx(n.th, n.y)), s = Math.abs(c.vx) > 1.5 ? Math.sign(c.vx) : Math.sign(Math.sin(L.yaw)) || 1, side = n.ring || d < n.w * 0.7 ? s : Math.sign(sim.dx(n.th, n.y)), k = 1 - Math.exp(-dt * (moving || !c.pad ? 2.4 : 1.1));
       // Never rotate the input axis underneath a held forward/backward key.
       const sign = moving || back || !c.pad ? Math.sign(Math.sin(L.yaw))||1 : side;

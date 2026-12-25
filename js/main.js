@@ -72,7 +72,7 @@ function load(i) {
 }
 
 // ---------- screens
-const show = id => { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('show', s.id === id); const play = !id; $('hud').hidden = !(play || id === 'pause'); $('touch').hidden = !(play && touchy); };
+const show = id => { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('show', s.id === id); const play = !id; $('hud').hidden = !(play || id === 'pause'); $('hud').classList.remove('finale'); $('touch').hidden = !(play && touchy); };
 function go(m) { mode = m; modeT = 0; }
 function toTitle() { load(0); go('title'); show('title'); audio.play('silent'); audio.duck(1); }
 function toMap() { $('iris').className = ''; world.quaternion.identity(); elapsed=0; go('map'); show('map'); doors(); audio.play('silent'); audio.duck(1); }
@@ -103,7 +103,7 @@ function toggleExplore() {
   }
 }
 function retry() { const roaming=sim.roaming; pov.lock(); swoopQ.copy(camera.quaternion); $('iris').className = ''; load(level); if(roaming && mode==='pause') toggleExplore(); sim.idle = false; go('swoop'); show(null); hud(true); swoop0.copy(camera.position); audio.play(def.song); audio.duck(1); audio.tempo(1); }
-function pause() { if(sim.cat.state==='star') return; if (mode !== 'play' && mode !== 'swoop') return; go('pause'); pov.free(); show('pause'); $('resume').textContent=sim.roaming?(sim.arena.ice?'Keep skating':'Keep exploring'):'Keep climbing';
+function pause() { if (mode !== 'play' && mode !== 'swoop') return; if(sim.cat.state==='star') return; go('pause'); pov.free(); show('pause'); $('resume').textContent=sim.roaming?(sim.arena.ice?'Keep skating':'Keep exploring'):'Keep climbing';
   $('pauseTip').textContent=sim.roaming?'Collect three golden fish. Jump toward the trunk or use Back to tree to climb.':pick(TIPS); audio.duck(0.3); clearKeys(); $('resume').focus({ preventScroll: true }); }
 function resume() { pov.lock(); go('play'); show(null); audio.duck(1); canvas.focus?.(); }
 function finish(won) {
@@ -307,7 +307,7 @@ const EV = {
   dot() { audio.fx('dot'); }, choo() { audio.fx('choo'); }, hurt(e, c) { pov.hurt(); audio.fx('hurt'); shake = 0.3; $('combo').classList.remove('on'); pop(pick({ bird: ['Bonk!', 'Rude!'], nut: ['CHOMP!'], icicle: ['Brrr!'], spray: ['Pssht!', 'Betrayal!'], snowball: ['Splat!'] }[e.why] || ['Ow!']), c.th, c.y + 1.4, c.r, { c: '#ff9aa4', s: 1.3 }); }, birdhit(e) { audio.fx('bird'); fx.burst(...at(e.th, e.y), 16, { s: 3, up: 2, size: 0.26, g: 3, t: 1.3, cols: ['#ffffff', '#c9d3df'] }); }, nuthit(e) { audio.fx('nut'); if(e.gulp)fx.burst(...at(e.th,e.y+1),70,{s:10,up:9,cols:GLIT}); fx.burst(...at(e.th, e.y + 0.8), 16, { s: 4, up: 4, cols: ['#c4142b', '#1b2a55', '#ffd24a'] }); }, chomp() { audio.fx('chomp'); },
   crackle() { audio.fx('creak'); }, icebreak(e) { audio.fx('ice'); fx.burst(...at(e.th, e.y), 14, { s: 3, up: 3, cols: ['#dff8ff', '#8fd4f7'] }); }, aim(e) { audio.fx('aim'); say(orig[e.skin][1], 0); }, splat(e) { audio.fx('splat'); fx.burst(...at(e.th, e.y), 18, { s: 4, up: 3, size: 0.24, cols: e.skin === 'spray' ? ['#7fd4ff', '#d8f4ff'] : ['#ffffff', '#dceaff'] }); }, creak() { audio.fx('creak'); }, snap(e) { audio.fx('snap'); pop('snap', e.p.th, e.p.y + 0.5, sim.R(e.p.y) + 0.6, { s: 0.9 }); }, bigsmash(e) { spectacle.breakTwig(e); audio.fx('bigsmash'); fx.burst(Math.sin(e.th) * e.r, 0.4, Math.cos(e.th) * e.r, 30, { s: 7, up: 7, size: 0.32, t: 1, cols: GLIT }); },
   mouse(e) { audio.fx('squeak'); pop('squeak?', e.th, e.y + 1, sim.R(e.y) + 0.6, { s: 0.85, c: '#ffd9e2' }); }, squeak() { audio.fx('squeak'); }, caught(e) { audio.fx('caught'); fx.burst(...at(e.th, e.y + 0.4), 16, { s: 3, up: 4, cols: ['#ffb7cb', '#ffffff', '#ffd24a'] }); if (sim.mice === 1) say('Mouse caught, scolded, and released.', 1); },
-  pounce() { $('touch').hidden=true; $('hud').hidden=true; mew(1); $('combo').classList.remove('on'); slowTo(0.45, 0.5); }, starhit() { audio.fx('starhit'); audio.duck(0.12, 0.05); shake = 0.5; slowTo(0.22, 1.0); fx.burst(0, sim.H + 2.6, 0, 60, { s: 9, up: 6, size: 0.34, t: 1.5, g: 7, cols: ['#ffd24a', '#fff3c4', '#ffffff'] }); say('Star: detached.', 1); }, starcrash(e) { elapsed=.001; say(stories[def.id][1],1); audio.fx('starcrash'); shake = 0.6; fx.burst(e.x, 0.6, e.z, 80, { s: 10, up: 11, size: 0.4, t: 1.5, cols: ['#ffd24a', '#fff3c4', '#ff6a78'] }); panic = 1; blackout = 1.5; }, win() { go('win'); audio.fx('win'); audio.duck(0.6); },
+  pounce() { $('touch').hidden=true; $('hud').classList.add('finale'); mew(1); $('combo').classList.remove('on'); slowTo(0.45, 0.5); }, starhit() { audio.fx('starhit'); audio.duck(0.12, 0.05); shake = 0.5; slowTo(0.22, 1.0); fx.burst(0, sim.H + 2.6, 0, 60, { s: 9, up: 6, size: 0.34, t: 1.5, g: 7, cols: ['#ffd24a', '#fff3c4', '#ffffff'] }); say('Star: detached.', 1); }, starcrash(e) { elapsed=.001; say(stories[def.id][1],1); audio.fx('starcrash'); shake = 0.6; fx.burst(e.x, 0.6, e.z, 80, { s: 10, up: 11, size: 0.4, t: 1.5, cols: ['#ffd24a', '#fff3c4', '#ff6a78'] }); panic = 1; blackout = 1.5; }, win() { go('win'); audio.fx('win'); audio.duck(0.6); },
 };
 let blackout = 0; const slowTo = (v, t) => { slow = v; slowT = t; };
 
@@ -381,8 +381,10 @@ function frame(now) {
     const sway=(reduced?0:sim.tilt), wobble=reduced?0:sim.wobble*.035*Math.sin(T0*11);
     const lean=sim.percent*.00045;
     const tip=level===0&&elapsed?1.34*ease(clamp(elapsed/1.65,0,1)):0;
+    // The floor never tilts, so the tree stands straight until Emmy has climbed clear of it.
+    const up=ease(clamp(y/4,0,1));
     if(sim.roaming) world.quaternion.identity();
-    else world.rotation.set(tip+sway*Math.cos(sim.tiltPhi)+lean+wobble,0,-sway*Math.sin(sim.tiltPhi)+wobble*.6);
+    else world.rotation.set(tip+(sway*Math.cos(sim.tiltPhi)+lean+wobble)*up,0,(wobble*.6-sway*Math.sin(sim.tiltPhi))*up);
   }
   spectacle.update(T0,g,elapsed,mode==='play' && c.state==='play', mode==='studio',camera);
   sim.idle=!['play','swoop','pause'].includes(mode);
@@ -431,5 +433,5 @@ const EMMY = window.EMMY = { get photo() { return photo; }, morph, get emmy() { 
 (async () => {
   try { await Promise.race([Promise.all([document.fonts.load('700 64px "Mountains of Christmas"'), document.fonts.load('600 20px Fredoka')]), new Promise(r => setTimeout(r, 1800))]); } catch { /* the fallback font is also festive */ }
   try { photo = await Promise.race([makePhoto(), new Promise(r => setTimeout(() => r(null), 6000))]); } catch { /* no photo? straight to the drawing */ }
-  $('keys').hidden = coarse; if (coarse) $('keysT').hidden = false; load(0); show('title'); const b = $('playBtn'), more = save.open > 1; b.disabled = false; $('loadText').textContent = more ? 'Open Tree Tour' : 'Unleash Emmy'; b.focus({ preventScroll: true }); audio.play('silent'); lastT = performance.now(); requestAnimationFrame(frame);
+  $('keys').hidden = coarse; if (coarse) $('keysT').hidden = false; load(0); show('title'); const b = $('playBtn'), more = save.open > 1; b.disabled = false; $('loadText').textContent = more ? 'Attack the trees!' : 'Unleash Emmy'; b.focus({ preventScroll: true }); audio.play('silent'); lastT = performance.now(); requestAnimationFrame(frame);
 })();

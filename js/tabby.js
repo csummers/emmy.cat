@@ -25,6 +25,14 @@ function coat(face) {
         g.beginPath();g.arc(p.x,p.y,r,0,Math.PI*2);g.fill();
       }
     }
+    // Her M has to read as a letter under every hat: tall legs, then the V between them.
+    function letterM() {
+      for(const side of [-1,1]){
+        const x=d=>256+side*d;
+        mark([[x(88),186],[x(86),152],[x(82),116],[x(77),82]],14,14,'#121014');
+        mark([[x(77),82],[x(52),108],[x(26),138],[x(0),164]],13.5,14,'#121014');
+      }
+    }
     if(face) {
       spot(256,352,153,98,'#e9ddc5');
       spot(256,434,270,85,'#fff3dd');
@@ -32,18 +40,17 @@ function coat(face) {
       spot(256,282,28,66,'#bb9064');
       spot(256,38,195,129,'#454042');
       spot(768,140,310,177,'#544f49');
+      spot(256,130,136,92,'#e6dac4'); // pale fur, so the M has a page to sit on
       for(const side of [-1,1]){
         const x=d=>256+side*d;
         spot(x(74),248,77,76,'#f7e8cf');
         spot(x(70),229,61,52,'#554638');
         spot(x(118),162,51,25,'#d8bf9b');
         spot(x(44),161,23,68,'#cdbc9f');
-        // Emmy's broken brows, narrow central crown streaks and pale eye rings.
-        mark([[x(85),21],[x(94),85],[x(76),135],[x(63),171],[x(65),194]],13,4);
-        mark([[x(66),123],[x(49),108],[x(27),90],[x(15),68]],7,1);
-        mark([[x(34),12],[x(29),75],[x(16),125],[x(3),161]],10,2);
-        mark([[x(56),20],[x(48),68],[x(45),118],[x(28),142]],5,1,'#483e39');
-        mark([[x(153),49],[x(120),106],[x(121),163],[x(99),183]],14,1,'#3b3632');
+        // Crown streaks stop above the M, and temple stripes stay outside it.
+        mark([[x(62),44],[x(54),24],[x(50),0]],5,8);
+        mark([[x(18),54],[x(18),34],[x(20),8]],3,6);
+        mark([[x(168),49],[x(146),106],[x(140),158],[x(128),184]],11,1,'#3b3632');
         mark([[x(116),225],[x(161),220],[x(211),201],[x(258),209]],7,1);
         mark([[x(40),255],[x(32),280],[x(31),299],[x(24),311]],7,2,'#382b22');
         mark([[x(58),272],[x(102),269],[x(146),252],[x(172),240]],5,1,'#6c5741');
@@ -55,11 +62,8 @@ function coat(face) {
           mark([[x(u),10],[x(u+27),100],[x(u+10),200],[x(u+39),284],[x(u+5),368]],9,3,'#4b4540');
           mark([[x(u+9),56],[x(u+22),110],[x(u+21),154]],4,1,'#c0b49e');
         }
-        // A pair of upright streaks that fork into her distinctive dark M.
-        mark([[x(79),190],[x(75),152],[x(73),115],[x(69),83]],9,12,'#19171a');
-        mark([[x(69),83],[x(53),100],[x(27),136],[x(0),168]],11,9,'#1e1b1c');
-        mark([[x(62),91],[x(53),70],[x(48),34]],6,1,'#282324');
       }
+      letterM();
     } else {
       for(const offset of [-w,0,w]){
         const x=offset+256;
@@ -91,6 +95,8 @@ function coat(face) {
       g.lineWidth=.5+random()*1.6;
       g.beginPath();g.moveTo(x,y);g.lineTo(x+len*Math.cos(angle)+random(),y+len*Math.sin(angle));g.stroke();
     }
+    // Go over the M once more, so the pale hairs on top don't wash it out.
+    if(face){g.globalAlpha=.09;letterM();g.globalAlpha=1;}
   });
 }
 let faceMap, bodyMap;

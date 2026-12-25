@@ -99,6 +99,7 @@ dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 
 #climbFill {background:repeating-linear-gradient(150deg,#fff 0 6px,#d9183c 6px 12px)!important}
 #hint {position:absolute;bottom:calc(var(--b) + 44px);left:50%;transform:translateX(-50%);max-width:80vw;text-align:center;font-weight:600;color:white;text-shadow:0 2px 5px #000;background:#11261fcb;border-radius:12px;padding:6px 14px}
 #hint:empty {display:none}
+#hud.finale > :not(.mid) {visibility:hidden}
 #touch #centerBtn {width:48px;height:48px;left:var(--l);bottom:calc(var(--b) + 165px);font-size:28px}
 #touch #pawBtn {width:70px;height:70px;right:calc(var(--r) + 94px);bottom:calc(var(--b) + 101px);background:#80501c}
 #touch #chargeBtn {width:68px;height:68px;right:calc(var(--r) + 10px);bottom:calc(var(--b) + 114px)}
@@ -138,10 +139,11 @@ dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 
   #albumBtn {min-height:36px;padding:5px 10px}
 }
 @media(max-height:520px){
-  #mischief {right:calc(var(--r) + 118px);top:calc(var(--s) + 12px)}
+  #mischief {right:calc(var(--r) + 170px);top:calc(var(--s) + 12px)}
   #combo {top:calc(var(--s) + 84px);right:calc(var(--r) + 120px)}
   #hint {bottom:calc(var(--b) + 24px);max-width:35vw}
-  #hud .mid {top:calc(var(--s) + 12px);left:98px;right:255px;position:absolute}
+  #hud .mid {top:calc(var(--s) + 12px);left:130px;right:310px;position:absolute}
+  #hud .right {grid-column:-2/-1}
   #say {font-size:13px}
   #pause .col {grid-template-columns:1fr 1fr}
   #help {grid-column:1/-1}
