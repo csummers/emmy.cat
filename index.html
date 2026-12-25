@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Emmy Loves Christmas!</title>
-<meta name="claude:search" content="Emmy Loves Christmas!, a 3D over-the-shoulder shooter and platformer starring Emmy, a six-month-old grey tabby kitten. A real photo of her morphs into the 3D cat, who climbs and weaves up the branches of ten famous Christmas trees, coughs hairballs at ornaments, pigeons and nutcrackers, meows insistently, and leaps for the star at the top. Festive and funny, with carols, an advent calendar level menu, and mouse, keyboard, touch and gamepad controls.">
+<meta name="claude:search" content="Emmy Loves Christmas!, a 3D over-the-shoulder shooter and platformer starring Emmy, a six-month-old grey tabby kitten. A real photo of her morphs into the 3D cat, who explores each stop, skates on the rink, climbs and weaves up the branches of ten famous Christmas trees, coughs hairballs at ornaments, pigeons and nutcrackers, meows insistently, and leaps for the star at the top. Festive and funny, with carols, a Tree Tour level menu, and mouse, keyboard, touch and gamepad controls.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#12382c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -18,13 +18,19 @@
 <div id="pops" aria-hidden="true"></div>
 
 <div id="hud" hidden>
-  <div class="left"><div id="tries" aria-label="Tries left"></div><div id="climb"><i id="climbFill"></i><b id="climbCat"></b><svg viewBox="0 0 24 24"><use href="#i-star"/></svg></div></div>
+  <div class="left"><div id="tries" aria-label="Tries left"></div><button id="roamBtn" hidden>Explore</button><span id="snacks" hidden></span><div id="climb"><i id="climbFill"></i><b id="climbCat"></b><svg viewBox="0 0 24 24"><use href="#i-star"/></svg></div></div>
   <div class="mid"><p id="say" role="status"></p></div>
   <div class="right"><div id="score">0</div><div id="count"><svg viewBox="0 0 24 24"><use href="#i-ball"/></svg><span id="countText">0%</span><span class="bar"><i id="countFill"></i><u></u></span></div><button id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 24 24"><use href="#i-pause"/></svg></button></div>
-  <div id="combo"><b></b><span></span></div>
+  <div id="combo"><b></b><span></span><i id="fuse"></i></div>
+  <div id="mischief"><div id="damage"></div><div id="paws"></div>
+    <div id="meter"><i></i><b>Mayhem</b></div></div>
+  <div id="hint"></div>
 </div>
 <div id="sight" hidden aria-hidden="true"><div id="aim"><i></i></div><div id="guide" hidden><b></b><svg viewBox="0 0 24 24"><use href="#i-paw"/></svg></div><div id="threat" hidden><b></b><strong>!</strong></div><div id="ammo"><i></i><i></i><i></i><i></i><i></i><i></i><span>Grooming…</span></div></div>
-<div id="touch" hidden><div id="stick"><i></i></div><button id="slipBtn" aria-label="Slip down"><svg viewBox="0 0 24 24" style="transform:rotate(180deg)"><use href="#i-up"/></svg></button><button id="swatBtn" aria-label="Cough a hairball"><svg viewBox="0 0 24 24"><use href="#i-hair"/></svg><span>Hack!</span></button><button id="jumpBtn" aria-label="Jump"><svg viewBox="0 0 24 24"><use href="#i-up"/></svg><span>Jump</span></button></div>
+<div id="touch" hidden><div id="stick"><i></i></div><button id="centerBtn" aria-label="Recenter camera">◎</button>
+<button id="pawBtn" aria-label="Swat"><svg viewBox="0 0 24 24"><use href="#i-paw"/></svg>Swat</button>
+<button id="chargeBtn" aria-label="Hold to charge, release to pounce">Pounce</button>
+<button id="slipBtn" aria-label="Slip down"><svg viewBox="0 0 24 24" style="transform:rotate(180deg)"><use href="#i-up"/></svg></button><button id="swatBtn" aria-label="Cough a hairball"><svg viewBox="0 0 24 24"><use href="#i-hair"/></svg><span>Hack!</span></button><button id="jumpBtn" aria-label="Jump"><svg viewBox="0 0 24 24"><use href="#i-up"/></svg><span>Jump</span></button></div>
 <div id="iris" aria-hidden="true"></div>
 
 <main id="ui">
@@ -32,13 +38,26 @@
     <h1><span>Emmy</span> <span>Loves</span> <span>Christmas!</span></h1>
     <p class="lede">Ten famous trees. One very small tabby, loaded with hairballs.</p>
     <div class="row"><button id="playBtn" class="big" disabled><span id="loadText">Untangling the lights…</span></button></div>
-    <p class="fine" id="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move <kbd>Mouse</kbd> look <kbd>Space</kbd> jump, again in the air, hold to float <kbd>Click</kbd> hairball <kbd>Right-click</kbd> swat <kbd>C</kbd> slip down</p>
-    <p class="fine" id="keysT" hidden>Left thumb moves, right thumb looks. Tap anything to cough at it.</p>
+    <p class="fine" id="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move <kbd>Mouse</kbd> look <kbd>Space</kbd> jump, again in the air, hold to float <kbd>Click</kbd> hairball <kbd>Right-click</kbd> swat <kbd>C</kbd> slip down <kbd>V</kbd> hold to pounce <kbd>Tab</kbd> recenter</p>
+    <p class="fine" id="keysT" hidden>Left thumb moves, right thumb looks. Tap a target to cough. Hold Pounce, then release.</p>
   </section>
-  <section id="map" class="screen"><div class="cal"><header><h2>Emmy’s advent calendar</h2><button class="x" id="mapBack">Back</button></header><div id="doors"></div><footer><span id="total"></span><button id="skip" class="link">Open every door</button></footer></div></section>
-  <section id="card" class="screen"><article class="post"><div class="stamp"><svg viewBox="0 0 48 48" id="cardIcon"></svg></div><p class="where" id="cardPlace"></p><h2 id="cardName"></h2><p id="cardIntro"></p><p class="tip"><b>Know before you climb.</b> <span id="cardTrick"></span></p><button id="goBtn" class="big">Climb it</button></article></section>
-  <section id="pause" class="screen"><article class="post small"><h2>Paws</h2><p id="pauseTip"></p><div class="col"><button id="resume" class="big">Keep climbing</button><button id="restart">Start this tree again</button><button id="mute">Sound: on</button><button id="quit">Back to the calendar</button></div></article></section>
-  <section id="report" class="screen"><article class="paper"><header><p id="rOrg"></p><h2 id="rHead">Incident report</h2></header><div id="rPaws"></div><dl id="rList"></dl><p id="rNote"></p><div class="row"><button id="rNext" class="big">Next tree</button><button id="rAgain">Climb again</button><button id="rMap">Calendar</button></div></article></section>
+  <section id="map" class="screen"><div class="cal"><header><h2>Emmy’s Tree Tour</h2><button class="x" id="mapBack">Back</button></header><div id="doors"></div><footer><button id="albumBtn">Emmy’s collection</button><span id="total"></span><button id="skip" class="link">Open every door</button></footer></div></section>
+  <section id="album" class="screen"><article class="post"><h2>Emmy’s collection</h2>
+<p id="tally"></p><div id="keepsakes"></div><p id="nine"></p>
+<label>Outfit <select id="outfit"></select></label>
+<label><input id="maximum" type="checkbox"> Maximum Mayhem</label><p id="maxTip" class="fine"></p>
+<button id="albumBack">Tree Tour</button></article></section>
+<section id="studio" class="screen"><div id="photoTools">
+  <button id="orbitL" aria-label="Rotate left">↶</button><button id="orbitR" aria-label="Rotate right">↷</button>
+  <button id="poseBtn">Pose</button><button id="frameBtn">Frame</button>
+  <button id="take" class="big">Save postcard</button><button id="leave">Back</button></div></section>
+<section id="card" class="screen"><article class="post"><div class="stamp"><svg viewBox="0 0 48 48" id="cardIcon"></svg></div><p class="where" id="cardPlace"></p><h2 id="cardName"></h2><p id="cardIntro"></p><p class="tip"><b>Know before you climb.</b> <span id="cardTrick"></span></p><div id="goals"></div><p class="fine" id="souvenirTip"></p><div class="row"><button id="cardBack">Tree Tour</button><button id="exploreBtn">Explore</button><button id="goBtn" class="big">Climb it</button></div></article></section>
+  <section id="pause" class="screen"><article class="post small"><h2>Paws</h2><p id="pauseTip"></p><div class="col"><button id="resume" class="big">Keep climbing</button><button id="photoBtn">Photo mode</button><details id="help"><summary>Kitten controls</summary>
+<p>Move with WASD. Look with the mouse or Q/E. Tap Space twice to double jump, hold to glide. Hold V and release to pounce. Tab recenters. Click to cough, right-click to swat. C drops through a branch or brakes on ice. Press T to explore from the lower branches or return to the tree. Jump toward the trunk to climb.</p>
+<p>On a controller, use the sticks, A to jump, B to swat, left trigger to pounce, right trigger to fire and Y to recenter. Use the left bumper to switch between exploring and climbing.</p>
+<p>Ring bells for a chain reaction, swat candy canes to swing, and break snowflakes for a bounce. Earn 12 hits in a row for Zoomies.</p></details>
+<button id="restart">Start this tree again</button><button id="mute">Sound: on</button><button id="quit">Back to Tree Tour</button></div></article></section>
+  <section id="report" class="screen"><article class="paper"><header><p id="rOrg"></p><h2 id="rHead">Incident report</h2></header><div id="rPaws"></div><dl id="rList"></dl><p id="rBonus"></p><p id="rNote"></p><div class="row"><button id="rNext" class="big">Next tree</button><button id="rAgain">Climb again</button><button id="rMap">Tree Tour</button><button id="share">Save report</button></div></article></section>
   <section id="end" class="screen"><article class="post"><h2>Merry 1st Christmas, Emmy!</h2><p>Ten trees. Ten stars. Zero regrets. Santa checked the list, sighed, and left the biggest present in the world.</p><p>Emmy opened it, ignored what was inside, and sat in the box.</p><p id="endScore"></p><p class="fine">No ornaments were harmed in the making of this game. That is a lie. All the mice were released, slightly offended.</p><div class="row"><button id="endMap" class="big">Do it all again</button></div></article></section>
 </main>
 

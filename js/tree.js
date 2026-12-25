@@ -165,6 +165,13 @@ export function makeTree(sim, def, lowEnd) {
     const n = Math.round(p.w * 4.6), kr = (WOOD[p.kind] || WOOD.branch).r; for (let i = 0; i <= n; i++) { const x = lerp(-p.w, p.w, i / n) * 0.96, a = p.th + x / r, v = i * 1.25, rr = lerp(kr[0], kr[1], (x * p.tip / p.w + 1) / 2) + 0.05, q = r + Math.abs(Math.cos(v)) * rr; lights.push([Math.sin(a) * q, p.y + bough(p, x) - rr + Math.sin(v) * rr * 0.75, Math.cos(a) * q, p.main ? '#ffd98a' : bulb[i % bulb.length], p.main ? 0.42 : 0.34]); } // fairy lights wound round the wood
   }
   const sagMat = lit2.clone(); sagMat.onBeforeCompile = s => { thin(s); s.uniforms.uSag = uSag; s.uniforms.uCat = uCat; s.vertexShader = 'attribute float pid; uniform vec4 uSag, uCat;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n float pi_ = floor(pid + 0.001), pw = (pid - pi_) / 0.95; if (abs(pi_ - uSag.x) < 0.5) transformed.y -= uSag.y * pw; else if (abs(pi_ - uSag.z) < 0.5) transformed.y -= uSag.w * pw;').replace('#include <project_vertex>', PART.replace('PK', '0.22')); }; sagMat.customProgramCacheKey = () => 'limb';
+  // Gold studs mark both tips of fixed, landable boughs.
+  for(const p of sim.pads) if(!p.ring && !p.mv && p.kind!=='twig'){
+    for(const side of [-1,1]) {
+      const x=side*p.w*.87, a=p.th+x/R(p.y), r=R(p.y)+PHY.off+.1;
+      lights.push([Math.sin(a)*r,p.y+bough(p,x)+.09,Math.cos(a)*r,p.kind==='spring'?'#baff63':'#ffcf5a',.48]);
+    }
+  }
   const padMesh = mesh(pg.build(true), sagMat); padMesh.frustumCulled = false; G.add(padMesh);
 
   // ---- fairy lights
@@ -214,10 +221,20 @@ export function makeTree(sim, def, lowEnd) {
     dim(v) { dark = v; }, part(x, y, z, k) { uCat.value.set(x, y + 0.55, z, k); },
     update(s, t, dt, cam) {
       const c = s.cat;
-      sagV += (-sag * 190 - sagV * 11) * dt; sag += sagV * dt; uSag.value.y = sag; uSag.value.w *= Math.exp(-dt * 9); lamp.material.uniforms.uA.value = dark;
+      sagV += (-sag * 190 - sagV * 11) * dt; sag += sagV * dt; uSag.value.y = sag; uSag.value.w *= Math.exp(-dt * 9); lamp.material.uniforms.uA.value = dark*(1+s.wave*.35);
+      if(def.id==='rockefeller'){
+        const dots=lamp.geometry.attributes.sz, heights=lamp.geometry.attributes.position;
+        for(let i=0;i<dots.count;i++) dots.setX(i,.45+1.25*Math.max(0,Math.cos(heights.getY(i)*.6+t*5))**8);
+        dots.needsUpdate=true;
+      }
       for (const r of riders) if (r.m) { put(r.m, r.p.th, r.p.y - (cur === r.p.id ? sag * 0.4 : 0), R(r.p.y) + PHY.off); r.m.rotation.z = cur === r.p.id ? -sag * 0.12 * r.p.tip : 0; r.vm.rotation.z = Math.sin(t * 2.3 + r.p.id) * 0.12 - clamp(r.p.dth * 400, -0.25, 0.25); } else r.cars.forEach((m, i) => put(m, r.p.th + (1 - i) * 1.95 / (R(r.p.y) + 0.45), r.p.y, R(r.p.y) + PHY.off));
       for (const b of bigs) { const p = b.p, sh = p.t > 0 && !p.gone ? Math.sin(t * 60) * 0.05 * (1.2 - p.t) : 0; b.m.visible = !p.gone || p.fy > 0; put(b.m, p.th + sh * 0.3, p.gone ? p.fy : p.y - (cur === p.id ? sag * 0.4 : 0), R(p.y) + PHY.off + (p.gone ? (p.y - p.fy) * 0.12 : 0)); b.m.rotation.z = p.gone ? (p.y - p.fy) * 0.2 : sh * 2; }
-      const touched = new Set(); for (const o of s.orns) { if (o.s === 0 || o.done) continue; const m = orn[o.type]; touched.add(m);
+      const touched = new Set(); for (const o of s.orns) { if (!o.restore && (o.done || (!o.s && !o.carried))) continue;
+        const m = orn[o.type]; touched.add(m);
+        if(o.carried || o.restore) {
+          O.position.set(o.x,o.y,o.z);O.scale.setScalar(1);O.rotation.set(0,o.th,0);O.updateMatrix();
+          m.setMatrixAt(o.i,O.matrix);o.restore=false;continue;
+        }
         if (o.s === 2) { o.done = true; if (isGlass(o.type) || def.ground === 'water') { m.setMatrixAt(o.i, HIDE); continue; } O.position.set(o.x, 0.2, o.z); O.rotation.set(Math.PI / 2, 0, o.spin); }
         else { O.position.set(o.x, o.y, o.z); O.rotation.set(o.t * o.spin, o.th, o.t * o.spin * 0.7); }
         O.scale.setScalar(1.15); O.updateMatrix(); m.setMatrixAt(o.i, O.matrix); }
@@ -228,11 +245,20 @@ export function makeTree(sim, def, lowEnd) {
       birds.forEach((h, i) => { const r = R(clamp(h.y, 0, H)) + PHY.off + (h.dead ? 1 : 0), d = Math.sign(h.spd), f = h.dead ? 0.3 : Math.sin(h.t * 16) * 0.9; O.scale.setScalar(h.dead && h.y < -2 ? 0 : 1.25); O.position.set(Math.sin(h.th) * r, h.y, Math.cos(h.th) * r); O.rotation.set(h.dead ? h.t * 9 : 0, h.th + d * Math.PI / 2 - d * 0.3, 0); O.updateMatrix(); bm.setMatrixAt(i, O.matrix); const base = O.matrix.clone(); for (const k of [0, 1]) wm.setMatrixAt(i * 2 + k, base.clone().multiply(M(0, 0.1, 0, 0, k ? Math.PI : 0, k ? f : f, 1))); }); if (bm) bm.instanceMatrix.needsUpdate = wm.instanceMatrix.needsUpdate = true;
       for (const n of nutM) { n.m.visible = !(n.h.dead && n.h.y < -3); put(n.m, n.h.th, n.h.y, R(clamp(n.h.y, 0, H)) + PHY.off + (n.h.dead ? 0.9 : 0)); n.m.rotation.x = n.h.dead ? n.h.t * 5 : 0; n.jaw.position.y = 1.3 - n.h.open * 0.26; n.m.position.y += n.h.open * 0.12; }
       for (const n of iceM) { n.m.visible = !n.h.dead; put(n.m, n.h.th + (n.h.st === 1 ? Math.sin(t * 70) * 0.01 : 0), n.h.y + 0.6, R(clamp(n.h.y, 0, H)) + PHY.off); }
-      const L = s.lob; lob.visible = !!L; if (L) { const r = R(clamp(L.y, 0, H)) + PHY.off, k = L.t / L.d, q = clamp((k - 0.35) / 0.65, 0, 1); put(aim, L.th, L.y, r + 0.4); aim.scale.setScalar(lerp(2.4, 1, clamp(k * 1.3, 0, 1))); aim.material.opacity = 0.5 + 0.4 * Math.sin(t * 22); const e = 1 - q; put(lob, L.th + L.side * e * 1.1, L.y - e * 5 + Math.sin(q * Math.PI) * 3.2, r + e * 11); lob.rotation.x = t * 9; lob.visible = q > 0; }
+      const L = s.lob; aim.visible=!!L; lob.visible = !!L; if (L) { const r = R(clamp(L.y, 0, H)) + PHY.off, k = L.t / L.d, [x,y,z,q] = s.lobAt(L); put(aim, L.th, L.y, r + 0.4); aim.scale.setScalar(lerp(2.4, 1, clamp(k * 1.3, 0, 1))); aim.material.opacity = 0.5 + 0.4 * Math.sin(t * 22); lob.position.set(x,y,z); lob.rotation.x = t * 9; lob.visible = q > 0; }
       dot.visible = !!s.dot; if (s.dot) { const d = s.dot, r = R(d.y) + 0.75, a = d.th + Math.sin(d.t * 5) * 0.5 / r; dot.position.set(Math.sin(a) * r, d.y + Math.sin(d.t * 7.3) * 0.25, Math.cos(a) * r); }
       const mo = s.mouse; mouse.visible = !!mo; if (mo) { const r = R(mo.y) + PHY.off - (1 - mo.out) * 1.6, go = mo.wait <= 0; put(mouse, mo.th, mo.y + (go ? Math.abs(Math.sin(t * (mo.scared ? 40 : 22))) * 0.07 : 0), r, mo.th + mo.dir * (Math.PI / 2 - (go ? 0.15 : 0.8))); mouse.rotation.x = go ? 0 : -0.25; mouse.scale.setScalar(1.35 * Math.max(0.01, mo.out)); }
-      const nx = s.next; paw.visible = c.state === 'play' && !s.idle; if (paw.visible) { const ring = nx.ring, a = ring ? c.th : nx.th, r = R(nx.y) + 0.8; paw.position.set(Math.sin(a) * r, nx.y + (nx === s.crown ? 3.4 : 1.35) + Math.sin(t * 4) * 0.13, Math.cos(a) * r); paw.scale.setScalar(clamp(paw.position.distanceTo(cam.position) * 0.13, 0.16, 0.95)); const near = Math.hypot(ring ? 9 : s.dx(a, c.y), paw.position.y - c.y - 0.6); paw.material.opacity = nx === s.crown && s.prog >= s.main.length - 1 ? 0 : 0.92 * clamp(near - 1.1, 0, 1); }
-      let gy = null, gp = null; if (c.state === 'play') for (const p of s.pads) if (!p.gone && p.y <= c.y + 0.1 && (gy === null || p.y > gy) && (p.ring || Math.abs(s.dx(p.th, p.y)) < p.w + 0.2)) { gy = p.y; gp = p; } shadow.visible = gy !== null && !c.hang; if (gy !== null) { const r = R(gy) + PHY.off, thin = gp.kind !== 'ground'; gy = s.top(gp); shadow.position.set(Math.sin(c.th) * r, gy + 0.03 - (c.pad ? sag * flexOf(gp, -s.dx(gp.th, gp.y)) : 0), Math.cos(c.th) * r); shadow.rotation.set(-Math.PI / 2, c.th, 0, 'YXZ'); const h = c.y - gy; shadow.scale.set(1.25 - Math.min(0.6, h * 0.12), (0.72 - Math.min(0.35, h * 0.07)) * (thin ? 0.34 : 1), 1); shadow.material.opacity = 0.42 - Math.min(0.2, h * 0.04); }
+      const nx = s.next; paw.visible = !s.roaming && c.state === 'play' && !s.idle; if (paw.visible) { const ring = nx.ring, a = ring ? c.th : nx.th, r = R(nx.y) + 0.8; paw.position.set(Math.sin(a) * r, nx.y + (nx === s.crown ? 3.4 : 1.35) + Math.sin(t * 4) * 0.13, Math.cos(a) * r); paw.scale.setScalar(clamp(paw.position.distanceTo(cam.position) * 0.13, 0.16, 0.95)); const near = Math.hypot(ring ? 9 : s.dx(a, c.y), paw.position.y - c.y - 0.6); paw.material.opacity = c.pad===s.crown ? 0 : 0.92 * clamp(near - 1.1, 0, 1); }
+      if(s.roaming) {
+        const a=s.arena, h=c.y-a.below.y;
+        shadow.visible=true;
+        shadow.position.set(a.x,a.below.y+(def.id==='home'&&a.below===a.floor?.083:.06),a.z);
+        shadow.rotation.set(-Math.PI/2,a.yaw,0,'YXZ');
+        shadow.scale.set(.72,1.25,1);
+        shadow.material.opacity=.44/(1+.22*h);
+        return 0;
+      }
+      let gy = null, gp = null; if (c.state === 'play') for (const p of s.pads) if (!p.gone && p.y <= c.y + 0.1 && (gy === null || p.y > gy) && (p.ring || Math.abs(s.dx(p.th, p.y)) < p.w + 0.2)) { gy = p.y; gp = p; } shadow.visible = gy !== null && !c.hang; if (gy !== null) { const r = R(gy) + PHY.off, thin = gp.kind !== 'ground'; gy = s.top(gp); shadow.position.set(Math.sin(c.th) * r, gy + (def.id==='home' && !thin?.084:.03) - (c.pad ? sag * flexOf(gp, -s.dx(gp.th, gp.y)) : 0), Math.cos(c.th) * r); shadow.rotation.set(-Math.PI / 2, c.th, 0, 'YXZ'); const h = c.y - gy; shadow.scale.set(1.25 - Math.min(0.6, h * 0.12), (0.72 - Math.min(0.35, h * 0.07)) * (thin ? 0.34 : 1), 1); shadow.material.opacity = 0.56 - Math.min(0.34, h * 0.07); }
       return c.pad && !c.pad.ring ? sag * (c.pad.mv || c.pad.kind === 'twig' ? 0.4 : flexOf(c.pad, -s.dx(c.pad.th, c.pad.y))) : 0;
     },
   };

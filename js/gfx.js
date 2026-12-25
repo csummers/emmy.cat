@@ -65,12 +65,12 @@ export class Geo {
 
 // see-through: a hole through the tree, from the camera to Emmy, made of tiny dots (no blending, so it costs next to nothing)
 export const see = { value: new T.Vector4(0, 0, -1, -1), inside: 0 };
-const SEE = `
+const SEE = full => `
   if (uSee.w > -0.5) { float sz = vViewPosition.z, se = -uSee.z; if (sz < se - 0.32) {
-    float sd = length(vViewPosition.xy / -max(sz, 0.01) - uSee.xy / se) * se, sa = max(1.0 - smoothstep(0.5, 0.95, sd), max(1.0 - smoothstep(0.7, 1.7, sz), uSee.w)) * smoothstep(0.32, 0.6, se - sz);
+    float sd = length(vViewPosition.xy / -max(sz, 0.01) - uSee.xy / se) * se, sa = max(1.0 - smoothstep(0.66, 1.27, sd), max(1.0 - smoothstep(0.7, 1.7, sz), ${full?'uSee.w':'0.0'})) * smoothstep(0.32, 0.6, se - sz);
     if (sa > 0.02 && sa * 1.04 > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; } }
 `;
-export const thin = (s) => { s.uniforms.uSee = see; s.fragmentShader = 'uniform vec4 uSee;\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + SEE); };
+export const thin = (s, full=true) => { s.uniforms.uSee = see; s.fragmentShader = 'uniform vec4 uSee;\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + SEE(full)); };
 export const thinned = m => { const c = m.clone(); c.onBeforeCompile = thin; c.customProgramCacheKey = () => 'thin'; return c; };
 
 export const lit = new T.MeshLambertMaterial({ vertexColors: true });
@@ -98,17 +98,31 @@ export function matcap(kind) {
     const r = (x, y, R, stops) => { const q = g.createRadialGradient(x, y, 0, x, y, R); stops.forEach(([o, c]) => q.addColorStop(o, c)); g.fillStyle = q; g.fillRect(0, 0, 256, 256); };
     if (kind === 'gloss') {
       r(104, 92, 190, [[0, '#e6e6e6'], [0.35, '#b4b4b4'], [0.75, '#5a5a5a'], [1, '#2c2c2c']]);
+      for (let i=0;i<8;i++) {
+        const a=i*.68+.45;
+        r(128+Math.cos(a)*96,128+Math.sin(a)*78,11,[[0,i%2?'#fff0b8':'#add9ff'],[1,'rgba(255,255,255,0)']]);
+      }
       r(150, 226, 90, [[0, 'rgba(255,220,170,.5)'], [1, 'rgba(255,220,170,0)']]); r(88, 74, 34, [[0, '#fff'], [0.45, 'rgba(255,255,255,.95)'], [1, 'rgba(255,255,255,0)']]); r(176, 70, 16, [[0, 'rgba(255,255,255,.8)'], [1, 'rgba(255,255,255,0)']]);
     } else { r(100, 84, 200, [[0, '#f0f0f0'], [0.5, '#c4c4c4'], [1, '#6e6e6e']]); r(140, 236, 80, [[0, 'rgba(255,230,190,.3)'], [1, 'rgba(255,230,190,0)']]); }
   });
 }
 export const clock = { value: 0 };
+// One static reflection probe per location, shared by every hanging bauble.
+export const roomMap = { value:null };
 export function shiny(kind, sway) {
   const m = new T.MeshMatcapMaterial({ matcap: matcap(kind), vertexColors: true, side: kind === 'gloss' ? T.FrontSide : T.DoubleSide });
   m.onBeforeCompile = s => {
     s.uniforms.uT = clock; if (sway) thin(s);
     if (kind === 'gloss') s.fragmentShader = s.fragmentShader.replace('vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb;', 'vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb * 1.25 + vec3(pow(matcapColor.r, 7.0)) * 0.9;');
     else s.fragmentShader = s.fragmentShader.replace('vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb;', 'vec3 outgoingLight = diffuseColor.rgb * matcapColor.rgb * 1.2;');
+    if (sway && kind === 'gloss' && roomMap.value) {
+      s.uniforms.uRoom=roomMap;
+      s.fragmentShader='uniform samplerCube uRoom;\n'+s.fragmentShader.replace('#include <opaque_fragment>', `
+        vec3 reflected = reflect(-viewDir, normal) * mat3(viewMatrix);
+        float rim = pow(1.0 - max(0.0, dot(viewDir, normal)), 3.0);
+        outgoingLight += textureCube(uRoom, reflected).rgb * (0.2 + 0.55 * rim);
+        #include <opaque_fragment>`);
+    }
     if (sway) s.vertexShader = 'uniform float uT;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\n float sw = sin(uT * 1.7 + instanceMatrix[3].x * 2.1 + instanceMatrix[3].y) * 0.09; transformed.x += sw * (0.5 - transformed.y); transformed.z += sw * 0.5 * (0.5 - transformed.y);\n#endif');
   };
   m.customProgramCacheKey = () => kind + !!sway; return m;
@@ -122,7 +136,7 @@ export function dots(list, { twinkle = 0.5, blend = T.AdditiveBlending } = {}) {
   g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('color', new T.Float32BufferAttribute(c, 3)); g.setAttribute('sz', new T.Float32BufferAttribute(s, 2));
   const m = new T.ShaderMaterial({ transparent: true, depthWrite: false, blending: blend, uniforms: { uT: clock, uP: px, uA: { value: 1 }, uK: { value: twinkle } },
     vertexShader: 'attribute vec3 color; attribute vec2 sz; varying vec3 vC; varying float vA; uniform float uT, uP, uK; void main(){ vec4 m = modelViewMatrix * vec4(position, 1.0); float k = 1.0 - uK + uK * (0.5 + 0.5 * sin(uT * 2.6 + sz.y * 7.0)); vC = color; vA = k; gl_PointSize = clamp(sz.x * uP * (0.7 + 0.3 * k) / -m.z, 1.0, 90.0); gl_Position = projectionMatrix * m; }',
-    fragmentShader: 'varying vec3 vC; varying float vA; uniform float uA; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; float core = smoothstep(0.34, 0.12, d), halo = pow(1.0 - d, 2.4); gl_FragColor = vec4(mix(vC, vec3(1.0), core * 0.75), (core + halo * 0.6) * vA * uA); }' });
+    fragmentShader: 'varying vec3 vC; varying float vA; uniform float uA; void main(){ float d = length(gl_PointCoord - 0.5) * 2.0; if (d > 1.0) discard; float core = smoothstep(0.34, 0.12, d), halo = pow(1.0 - d, 2.4); gl_FragColor = vec4(mix(vC, vec3(1.0), core * 0.75), (core + halo * 0.84) * vA * uA); }' });
   const o = new T.Points(g, m); o.frustumCulled = false; return o;
 }
 export function dispose(o) { o.traverse(k => { if (k.geometry && ![...prims.values()].includes(k.geometry)) k.geometry.dispose(); if (k.material && k.material.map) { k.material.map.dispose(); k.material.dispose(); } if (k.isInstancedMesh) k.dispose(); }); }

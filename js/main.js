@@ -1,5 +1,8 @@
+import { makeSpectacle } from './spectacle.js';
+import { stories } from './mischief.js';
+import { album, result, completed, postcard } from './collection.js';
 // Emmy Loves Christmas!: loop, camera, input, menus. The shooter parts live in pov.js.
-import { T, clock, px, dispose, rgb, see } from './gfx.js';
+import { T, clock, px, roomMap, dispose, rgb, see } from './gfx.js';
 import { Sim, PHY, TYPES, clamp, lerp, wrap, TAU } from './sim.js';
 import { LEVELS, COMBOS, FALLS, TIPS } from './levels.js';
 import { makeEmmy } from './emmy.js';
@@ -16,7 +19,7 @@ const icon = n => `<svg viewBox="0 0 24 24"><use href="#i-${n}"/></svg>`;
 const coarse = matchMedia('(pointer: coarse)').matches, lowEnd = coarse && (navigator.hardwareConcurrency || 4) <= 4;
 
 // ---------- what she remembers between visits (this browser only)
-const KEY = 'emmy-first-purrson'; let save = { best: {}, open: 1, mute: false };
+const KEY = 'emmy-first-purrson'; let save = { best: {}, items:{}, arcade:{}, open: 1, mute: false };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { /* private window: fine */ }
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* fine */ } };
 audio.mute(!!save.mute);
@@ -34,16 +37,36 @@ addEventListener('resize', resize); resize();
 const pov = makePov({ canvas, $, audio, world, touchy: () => touchy });
 
 // ---------- state
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let spectacle, elapsed=0, reportData=null, photoAngle=0, photoPose=0, pine=false, grabFrame=false;
 let box = null, mode = 'title', level = 0, def = LEVELS[0], sim, tree, place, emmy, fx, snow, T0 = 0, acc = 0, slow = 1, slowT = 0, shake = 0, sagNow = 0, panic = 0, modeT = 0, looks = 0, photo = null, after = null, settle = 1, nag = 0, chat = 12;
 const cam = { th: 0, y: 4, d: 11, lead: 0, px: 0, py: 0, pz: 0 }, prev = { th: 0, y: 0, r: 7 };
 const V = new T.Vector3(), W = new T.Vector3(), Q = new T.Quaternion(), AX = new T.Vector3();
 
+const probe = lowEnd ? null : new T.CubeCamera(.25, 500, new T.WebGLCubeRenderTarget(64, {
+  generateMipmaps:true, minFilter:T.LinearMipmapLinearFilter
+}));
+function captureRoom() {
+  if (!probe) return;
+  const oldPx=px.value;
+  world.visible=false;
+  px.value=32;
+  probe.position.set(0,Math.min(sim.H*.4,12),0);
+  probe.update(renderer,scene);
+  roomMap.value=probe.renderTarget.texture;
+  px.value=oldPx;
+  world.visible=true;
+}
+
 function load(i) {
   if (tree) { world.remove(tree.group, emmy.root, fx.object); scene.remove(place.group, snow); dispose(tree.group); dispose(place.group); emmy.dispose(); snow.geometry.dispose(); snow.material.dispose(); fx.object.geometry.dispose(); }
-  level = i; def = LEVELS[i]; const L = def.pal; sim = new Sim(def);
+  level = i; def = LEVELS[i]; const L = def.pal; sim = new Sim(def, !!save.maximum && completed(save).length===10);
+  elapsed=0; blackout=0; slow=1; slowT=0; shake=0; cam.spin=0; cutT=9; behind=false; sayT=sayQ=0; $('say').classList.remove('on');
   hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2]; key.color.set(L.key[0]); key.intensity = L.key[1]; scene.fog = new T.Fog(L.fog[0], L.fog[1], L.fog[2]); scene.background = new T.Color(L.sky[1]);
-  tree = makeTree(sim, def, lowEnd); world.add(tree.group); place = makeScene(def); scene.add(place.group); emmy = makeEmmy(def.gear); world.add(emmy.root); fx = makeFx(world);
-  pov.fresh(sim); snow = makeSnow(Math.round((lowEnd ? 420 : coarse ? 650 : 1000) * (def.snow || 0.001)) || 1); snow.visible = def.snow > 0.05; scene.add(snow);
+  tree = makeTree(sim, def, lowEnd); world.add(tree.group); place = makeScene(def,sim.arena); scene.add(place.group);
+  captureRoom();
+  spectacle=makeSpectacle(sim,tree,place,lowEnd); emmy = makeEmmy(save.gear||def.gear); world.add(emmy.root); fx = makeFx(world);
+  pov.fresh(sim); clearKeys(); snow = makeSnow(Math.round((lowEnd ? 420 : coarse ? 650 : 1000) * (def.snow || 0.001)) || 1); snow.visible = def.snow > 0.05; scene.add(snow);
   box = null; document.querySelectorAll('#pops b').forEach(b => b.getAnimations().forEach(a => a.cancel()));
   world.quaternion.identity(); cam.th = sim.cat.th; cam.y = 0; cam.lead = 0; panic = 0; acc = 0; Object.assign(prev, { th: sim.cat.th, y: sim.cat.y, r: sim.cat.r }); renderer.compile(scene, camera);
 }
@@ -51,8 +74,8 @@ function load(i) {
 // ---------- screens
 const show = id => { for (const s of document.querySelectorAll('.screen')) s.classList.toggle('show', s.id === id); const play = !id; $('hud').hidden = !(play || id === 'pause'); $('touch').hidden = !(play && touchy); };
 function go(m) { mode = m; modeT = 0; }
-function toTitle() { go('title'); show('title'); audio.play('silent'); audio.duck(1); }
-function toMap() { $('iris').className = ''; go('map'); show('map'); doors(); audio.play('silent'); audio.duck(1); }
+function toTitle() { load(0); go('title'); show('title'); audio.play('silent'); audio.duck(1); }
+function toMap() { $('iris').className = ''; world.quaternion.identity(); elapsed=0; go('map'); show('map'); doors(); audio.play('silent'); audio.duck(1); }
 const pawsOf = b => (b ? 1 + (b.pct >= 50 ? 1 : 0) + (b.pickle ? 1 : 0) : 0);
 function doors() {
   const cs = ['#1b5a43', '#2f5f8f', '#c98a1e', '#6f2f6a', '#1b5a43', '#c98a1e', '#2f5f8f', '#1b5a43', '#6f2f6a', '#2f5f8f'];
@@ -61,28 +84,59 @@ function doors() {
 }
 $('doors').onclick = e => { const d = e.target.closest('.door'); if (!d) return; const i = +d.dataset.i; audio.start(); if (i >= save.open) { audio.fx('creak'); mew(1); return; } audio.fx('door'); brief(i); };
 $('skip').onclick = () => { save.open = LEVELS.length; keep(); audio.fx('door'); doors(); };
-function brief(i) { show('none'); $('iris').className = ''; load(i); go('card'); $('cardPlace').textContent = `Tree ${i + 1} of 10, ${def.place}`; $('cardName').textContent = def.name; $('cardIntro').textContent = def.intro; $('cardTrick').textContent = def.trick; $('cardIcon').innerHTML = ICONS[def.id]; show('card'); audio.play(def.song); audio.duck(0.75); $('goBtn').focus({ preventScroll: true }); }
-function begin() { pov.lock(); swoopQ.copy(camera.quaternion); sim.idle = false; audio.start(); mew(1); audio.duck(1); go('swoop'); show(null); hud(true); say(`${def.name}. Up you go.`, 1); swoop0.copy(camera.position); }
+function brief(i) { show('none'); $('iris').className = ''; load(i); go('card'); $('cardPlace').textContent = `Tree ${i + 1} of 10, ${def.place}`; $('cardName').textContent = def.name; $('cardIntro').textContent = def.intro; $('cardTrick').textContent = (i===0?'Follow the gold paw. Move forward and jump through the lit branches. ':'')+stories[def.id][0];
+  $('goals').innerHTML=badges();
+  $('souvenirTip').textContent=(sim.maximum?'Maximum Mayhem • ':'')+(save.items[def.id]?'Collected ':'Find the ')+def.item;
+  $('exploreBtn').textContent=sim.arena.ice?'Skate':'Explore';
+  $('goBtn').textContent=sim.maximum?'Cause mayhem':'Climb it'; $('cardIcon').innerHTML = ICONS[def.id]; show('card'); audio.play(def.song); audio.duck(0.75); $('goBtn').focus({ preventScroll: true }); }
+function begin() { pov.lock(); swoopQ.copy(camera.quaternion); sim.idle = false; audio.start(); mew(1); audio.duck(1); go('swoop'); show(null); hud(true); say(sim.roaming?'Find three golden fish!':`${def.name}. Up you go.`, 1); swoop0.copy(camera.position); }
 const swoop0 = new T.Vector3(), swoopQ = new T.Quaternion();
-function retry() { pov.lock(); swoopQ.copy(camera.quaternion); $('iris').className = ''; load(level); sim.idle = false; go('swoop'); show(null); hud(true); swoop0.copy(camera.position); audio.play(def.song); audio.duck(1); audio.tempo(1); }
-function pause() { if (mode !== 'play' && mode !== 'swoop') return; go('pause'); pov.free(); show('pause'); $('pauseTip').textContent = pick(TIPS); audio.duck(0.3); clearKeys(); $('resume').focus({ preventScroll: true }); }
+function toggleExplore() {
+  if(!sim.canExplore) return;
+  sim.explore();
+  if(sim.roaming){
+    sim.arena.clock=T0;
+    if(mode==='play') say('Find three golden fish!',1);
+    for(const p of sim.arena.movers) sim.arena.move(p,0);
+    pov.face(sim);
+    Object.assign(prev,{th:sim.cat.th,y:sim.cat.y,r:sim.cat.r});
+  }
+}
+function retry() { const roaming=sim.roaming; pov.lock(); swoopQ.copy(camera.quaternion); $('iris').className = ''; load(level); if(roaming && mode==='pause') toggleExplore(); sim.idle = false; go('swoop'); show(null); hud(true); swoop0.copy(camera.position); audio.play(def.song); audio.duck(1); audio.tempo(1); }
+function pause() { if(sim.cat.state==='star') return; if (mode !== 'play' && mode !== 'swoop') return; go('pause'); pov.free(); show('pause'); $('resume').textContent=sim.roaming?(sim.arena.ice?'Keep skating':'Keep exploring'):'Keep climbing';
+  $('pauseTip').textContent=sim.roaming?'Collect three golden fish. Jump toward the trunk or use Back to tree to climb.':pick(TIPS); audio.duck(0.3); clearKeys(); $('resume').focus({ preventScroll: true }); }
 function resume() { pov.lock(); go('play'); show(null); audio.duck(1); canvas.focus?.(); }
 function finish(won) {
   pov.free();
-  const s = sim, old = save.best[def.id], bonus = won ? Math.max(0, Math.round((def.par * 1.6 - s.time) * 20)) + s.tries * 400 : 0, score = s.score + bonus, last = level === LEVELS.length - 1;
-  if (won) { save.best[def.id] = { score: Math.max(score, old?.score || 0), pct: Math.max(s.percent, old?.pct || 0), pickle: s.pickle || !!old?.pickle }; save.open = Math.max(save.open, Math.min(LEVELS.length, level + 2)); keep(); }
+  const s = sim, old = s.maximum ? {score:save.arcade[def.id]||0} : save.best[def.id], bonus = won ? Math.max(0, Math.round((def.par * 1.6 - (s.time-s.exploreTime)) * 20)) + s.tries * 400 : 0, score = s.score + bonus, last = level === LEVELS.length - 1;
+  $('rBonus').textContent=result(s,save,score,won);
+  if(won) save.open=Math.max(save.open,Math.min(LEVELS.length,level+2));
+  keep();
+  reportData=[won?stories[def.id][2]:'Suspect removed',score];
   $('rOrg').textContent = `Filed by: ${def.org}`; $('rHead').textContent = won ? 'Incident report' : 'Suspect removed'; const P = [[won, 'Star knocked off'], [s.percent >= 50, 'Half the ornaments'], [s.pickle, 'Found the pickle']];
   $('rPaws').innerHTML = P.map(([on, t]) => `<div class="${on && won ? 'on' : ''}">${icon('paw')}${t}</div>`).join('');
-  const m = Math.floor(s.time / 60), rows = [['Charge', def.charge], ['Ornaments destroyed', `${s.knocked} of ${s.orns.length} (${s.percent}%)`], ['Longest rampage', `${s.bestCombo} in a row`], ['Mice startled', s.mice || 'None. They got lucky.'], ['Hairballs', s.spat ? `${s.hits} on target, ${s.spat - s.hits} on the carpet` : 'None. Suspicious.'], ['Property damage', '$' + fmt(s.knocked * 37.5 + (won ? 1200 : 0))], ['Time at large', `${m}:${String(Math.floor(s.time % 60)).padStart(2, '0')}`]]; if (won) rows.push(['Speed and style bonus', fmt(bonus)]); rows.push([won && old && score > old.score ? 'Total (new record)' : 'Total', fmt(score)]);
+  const m = Math.floor(s.time / 60), rows = [['Charge', def.charge], ...(s.arena.found?[['Golden fish',s.arena.found+' of 3']]:[]), ['Ornaments destroyed', `${s.knocked} of ${s.orns.length} (${s.percent}%)`], ['Longest rampage', `${s.bestCombo} in a row`], ['Mice startled', s.mice || 'None. They got lucky.'], ['Hairballs', s.spat ? `${s.hits} on target, ${s.spat - s.hits} on the carpet` : 'None. Suspicious.'], ['Property damage', '$' + fmt(s.damage)], ['Chain reactions',s.cascade],['Collateral incidents',s.collateral],['Time at large', `${m}:${String(Math.floor(s.time % 60)).padStart(2, '0')}`]]; if (won) rows.push(['Speed and style bonus', fmt(bonus)]); rows.push([won && old && score > old.score ? 'Total (new record)' : 'Total', fmt(score)]);
   $('rList').innerHTML = rows.map(() => '<dt></dt><dd></dd>').join(''); rows.forEach(([a, c], i) => { $('rList').children[i * 2].textContent = a; $('rList').children[i * 2 + 1].textContent = c; });
-  $('rNote').textContent = won ? def.note : pick(['Three falls. The humans have put a small fence around the tree. Emmy finds this insulting.', 'She was carried off under one arm, like a baguette. She will be back in four minutes.', 'Released on her own recognizance. She recognizes nothing.']);
-  $('rNext').textContent = won ? (last ? 'Open the big present' : 'Next tree') : 'Try again'; $('rNext').dataset.w = won ? 1 : ''; $('rAgain').hidden = !won; show('report'); $('hud').hidden = true; $('rNext').focus({ preventScroll: true });
+  $('rNote').textContent = won ? stories[def.id][1]+' '+def.note : pick(['Three falls. The humans have put a small fence around the tree. Emmy finds this insulting.', 'She was carried off under one arm, like a baguette. She will be back in four minutes.', 'Released on her own recognizance. She recognizes nothing.']);
+  $('rNext').textContent = won ? (last ? (completed(save).length===10?'Open the big present':'Tree Tour') : 'Next tree') : 'Try again'; $('rNext').dataset.w = won ? 1 : ''; $('rAgain').hidden = !won; $('rMap').hidden=won && last && completed(save).length<10; show('report'); $('hud').hidden = true; $('rNext').focus({ preventScroll: true });
 }
 const click = (id, fn) => { $(id).onclick = () => { audio.start(); audio.fx('click'); fn(); }; };
+click('exploreBtn',()=>{toggleExplore();begin();});
+$('roamBtn').onclick=()=>{if(mode==='play') toggleExplore();};
 click('playBtn', () => { const on = () => { if (save.open > 1 || Object.keys(save.best).length) toMap(); else brief(0); }; if (!photo) on(); else if (photo.t < 0) morph(on); else { after = on; photo.t = photo.len; } }); click('mapBack', toTitle); click('goBtn', begin); click('pauseBtn', pause); click('resume', resume); click('restart', retry); click('quit', toMap); click('rAgain', retry); click('rMap', toMap); click('endMap', toMap);
-click('rNext', () => { if (!$('rNext').dataset.w) return retry(); if (level === LEVELS.length - 1) { go('end'); box = makeBox(); box.position.set(0, sim.cat.y, 0); box.rotation.y = Math.atan2(camera.position.x, camera.position.z) - 0.32; tree.group.add(box); fx.burst(0, sim.cat.y + 1, 0, 70, { s: 8, up: 9, size: 0.34, t: 1.8, g: 7, cols: GLIT }); const all = Object.values(save.best); $('endScore').textContent = `Final damage: ${fmt(all.reduce((a, b) => a + b.score, 0))} points and ${all.reduce((a, b) => a + pawsOf(b), 0)} of 30 paws.`; show('end'); audio.play('wish'); audio.fx('win'); } else brief(level + 1); });
+click('rNext', () => { if (!$('rNext').dataset.w) return retry(); if (level===LEVELS.length-1 && completed(save).length<10) return toMap(); if (level === LEVELS.length - 1) { go('end'); box = makeBox(); box.position.set(0, sim.cat.y, 0); box.rotation.y = Math.atan2(camera.position.x, camera.position.z) - 0.32; tree.group.add(box); fx.burst(0, sim.cat.y + 1, 0, 70, { s: 8, up: 9, size: 0.34, t: 1.8, g: 7, cols: GLIT }); const all = Object.values(save.best); $('endScore').textContent = `Final damage: ${fmt(all.reduce((a, b) => a + b.score, 0))} points and ${all.reduce((a, b) => a + pawsOf(b), 0)} of 30 paws.`; show('end'); audio.play('wish'); audio.fx('win'); } else brief(level + 1); });
 click('mute', () => { save.mute = !save.mute; audio.mute(save.mute); keep(); label(); }); const label = () => { $('mute').textContent = `Sound: ${save.mute ? 'off' : 'on'}`; }; label();
 
+click('albumBtn',()=>{album(save,keep);go('album');show('album');});
+click('albumBack',toMap); click('cardBack',toMap);
+click('photoBtn',()=>{photoAngle=0;photoPose=0;go('studio');show('studio');$('poseBtn').textContent='Pose • Sit';});
+click('leave',()=>{go('pause');show('pause');});
+click('orbitL',()=>photoAngle=Math.max(-1.35,photoAngle-.34));
+click('orbitR',()=>photoAngle=Math.min(1.35,photoAngle+.34));
+click('poseBtn',()=>{photoPose=(photoPose+1)%4;$('poseBtn').textContent='Pose • '+['Sit','Wave','Glide','Wink'][photoPose];});
+click('frameBtn',()=>{pine=!pine;$('studio').classList.toggle('pine',pine);});
+click('take',()=>{grabFrame=true;});
+click('share',()=>{grabFrame=true;});
 // ---------- a small but insistent opinion
 function mew(n = 1) { audio.fx('meow', { n }); emmy.meow(n); chat = 14 + Math.random() * 11; if (mode === 'play' && sim.cat.state === 'play') pop(n > 1 ? 'mew! mew!' : 'mew!', sim.cat.th, sim.cat.y + 1.5, sim.cat.r, { s: 0.95 }); }
 // ---------- the photograph wakes up
@@ -97,18 +151,42 @@ const photo_len = 2.7;
 
 // ---------- heads-up display
 const last = {}; const set = (id, k, v) => { if (last[id + k] !== v) { last[id + k] = v; if (k === 't') $(id).textContent = v; else $(id).style[k] = v; } };
+const badges = () => ['Star','50%','Pickle'].map((txt,i)=>'<span class="badge">'+icon(i===2?'pickle':'paw')+txt+'</span>').join('');
 let shown = 0;
 function hud(reset) {
-  if (reset) { shown = 0; $('combo').classList.remove('on'); $('tries').innerHTML = [0, 1, 2].map(() => icon('cat')).join(''); }
+  if (reset) { $('paws').innerHTML=badges(); shown = 0; $('combo').classList.remove('on'); $('tries').innerHTML = [0, 1, 2].map(() => icon('cat')).join(''); }
   [...$('tries').children].forEach((s, i) => s.classList.toggle('off', i >= sim.tries)); shown = shown < sim.score ? Math.min(sim.score, shown + Math.max(3, (sim.score - shown) * 0.16)) : sim.score; set('score', 't', fmt(shown)); set('countText', 't', sim.percent + '%'); set('countFill', 'width', sim.percent + '%');
+  const c=sim.cat, zoom=c.zoom>0;
+  set('damage','t','$'+fmt(sim.damage)+' damage');
+  [c.state==='star'||c.state==='win',sim.percent>=50,sim.pickle].forEach((v,i)=>$('paws').children[i].classList.toggle('on',v));
+  $('meter').classList.toggle('active',zoom);
+  $('meter').firstElementChild.style.transform='scaleX('+clamp(zoom?c.zoom/5:sim.combo/12,0,1)+')';
+  $('meter').lastElementChild.textContent=zoom?'Zoomies ×2':sim.maximum?'∞ Mayhem':'Mayhem '+Math.min(sim.combo,12)+'/12';
+  $('fuse').style.transform='scaleX('+clamp(sim.comboT/2.3,0,1)+')';
+  const a=sim.arena;
+  $('roamBtn').hidden=!sim.canExplore;
+  $('climb').hidden=sim.roaming;
+  $('snacks').hidden=!sim.roaming;
+  set('roamBtn','t',(touchy?'':'T · ')+(sim.roaming?'Back to tree':a.ice?'Skate':'Explore'));
+  $('slipBtn').setAttribute('aria-label',sim.roaming&&a.ice?'Brake':'Slip down');
+  if(sim.roaming) set('snacks','t',a.found+' / 3 fish');
+  const roamCue = a.age<6 ? a.ice ? (touchy?'Slide • Tap ↓ to brake':'Slide • C to brake') :
+    (touchy?'Steer with the stick • Tap Jump twice':'WASD to run • Space twice to jump higher') :
+    c.pad?.name && c.pad!==a.floor ? c.pad.name : c.r<a.inner+1 ? 'Jump toward the tree to climb' : '';
+  const cue = c.state!=='play'?'':c.charge ? 'Pounce '+Math.round(c.charge*100)+'% • Release!' : c.reverse>0?'Gravity reversed!' :
+    sim.roaming ? roamCue :
+    sim.time<5 && !level && !sim.prog ? (touchy?'Push up and tap Jump':'W + Space to climb') :
+    sim.time<12 && !level && sim.prog===1 ? (touchy?'Tap Jump again in the air':'Jump again in the air') :
+    c.pad===sim.crown?'Jump for the star!':'';
+  set('hint','t',cue);
   const k = Math.round(clamp(sim.cat.y / sim.H, 0, 1) * 100); set('climbFill', 'height', k + '%'); set('climbCat', 'bottom', `calc(${k}% - 12px)`);
 }
 // crosshair, hairballs left, and two arrows: gold for the way up, red for trouble
 let ammoWas = '';
 function sights(on) {
-  const live = on && mode === 'play' && sim.cat.state === 'play'; $('sight').hidden = !on || mode === 'swoop'; if (!on) return;
+  const live = on && mode === 'play' && sim.cat.state === 'play'; $('sight').hidden = !live; if (!on) return;
   const a = $('aim'), h = pov.hot; a.className = h ? 'hot' : ''; a.style.transform = `translate(${(pov.look.ax * 0.5 + 0.5) * innerWidth}px, ${(0.5 - pov.look.ay * 0.5) * innerHeight}px)`; const k = pov.ammo + (pov.licking ? 'l' : ''); if (k !== ammoWas) { ammoWas = k; [...$('ammo').querySelectorAll('i')].forEach((e, i) => e.classList.toggle('off', i >= pov.ammo)); $('ammo').classList.toggle('lick', pov.licking); }
-  const s = sim, c = s.cat, n = s.next, top = c.pad === s.crown || s.prog >= s.main.length - 1; if (!live) { arrow('guide'); arrow('threat'); return; }
+  const s = sim, c = s.cat, n = s.next, top = c.pad === s.crown; if (!live || sim.roaming) { arrow('guide'); arrow('threat'); return; }
   const r = s.R(clamp(n.y, 0, s.H)) + 0.8, th = n.ring ? c.th + Math.sign(c.vx || 1) * 0.1 : n.th; if (top) arrow('guide', 0, s.H + 2.7, 0); else arrow('guide', Math.sin(th) * r, n.y + 0.9, Math.cos(th) * r);
   if (s.lob) { const [x, y, z] = s.lobAt(s.lob); arrow('threat', x, y, z); } else { const b = s.haz.find(q => q.kind === 'bird' && !q.dead && Math.abs(q.y - c.y - 0.5) < 1.6 && Math.abs(s.dx(q.th, q.y)) < 6 && s.dx(q.th, q.y) * q.spd < 0); if (b) { const q = s.R(clamp(b.y, 0, s.H)) + PHY.off; arrow('threat', Math.sin(b.th) * q, b.y, Math.cos(b.th) * q); } else arrow('threat'); }
 }
@@ -126,39 +204,55 @@ function pop(text, th, y, r, { c = '#fff6ea', s = 1 } = {}) { V.set(Math.sin(th)
 
 // ---------- input: keyboard, touch, mouse, gamepad
 const K = {}, tap = {}, on = k => K[k] || tap[k] > performance.now(), inp = { x: 0, jump: false, jumpP: false, swatP: false, downP: false }, tch = { x: 0, y: 0, jump: false, id: null, ox: 0, oy: 0, look: null, lx: 0, ly: 0, far: 0, t: 0 }; let pad = {};
-function clearKeys() { for (const k in K) K[k] = false; for (const k in tap) tap[k] = 0; tch.x = tch.y = 0; tch.jump = false; tch.id = tch.look = null; pov.lost(); $('jumpBtn').classList.remove('dn'); }
+function clearKeys() { for (const k in K) K[k] = false; for (const k in tap) tap[k] = 0; tch.x = tch.y = 0; tch.jump = false; tch.charge=false; if(sim)sim.cat.charge=0; inp.jumpP=inp.swatP=inp.downP=false; tch.id = tch.look = null; pov.lost(); $('jumpBtn').classList.remove('dn'); }
 const JUMP = ['Space', 'KeyZ'], SWAT = ['KeyX', 'ShiftLeft', 'ShiftRight'], DOWN = ['KeyC'], SPIT = ['KeyF', 'Enter'];
 addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey) return; const playing = mode === 'play' || mode === 'swoop'; if (playing && (JUMP.includes(e.code) || e.code.startsWith('Arrow'))) e.preventDefault(); if (e.repeat) return; K[e.code] = true; tap[e.code] = performance.now() + 70; /* a quick tap can start and end inside one frame */ audio.start();
+  if (e.metaKey || e.ctrlKey) return; const playing = mode === 'play' || mode === 'swoop'; if (playing && (e.code==='Tab'||JUMP.includes(e.code) || e.code.startsWith('Arrow'))) e.preventDefault(); if (e.repeat) return; K[e.code] = true; tap[e.code] = performance.now() + 70; /* a quick tap can start and end inside one frame */ audio.start();
+  if(mode==='play' && e.code==='KeyT') toggleExplore();
+  if(playing && e.code==='Tab'){e.preventDefault();pov.face(sim);}
   if (JUMP.includes(e.code)) { if (mode === 'play') inp.jumpP = true; if (mode === 'swoop') modeT = 9; if (mode === 'win') modeT += 9; } if (SWAT.includes(e.code) && mode === 'play') inp.swatP = true; if (DOWN.includes(e.code) && mode === 'play') inp.downP = true; if (SPIT.includes(e.code) && mode === 'play') pov.fire(true); if (e.code === 'KeyR' && mode === 'play') pov.groom();
-  if (e.code === 'Escape' || e.code === 'KeyP') { if (playing) pause(); else if (mode === 'pause') resume(); else if (mode === 'map') toTitle(); else if (mode === 'card') toMap(); } if (e.code === 'KeyM') $('mute').click();
+  if (e.code === 'Escape' || e.code === 'KeyP') { if (playing) pause(); else if (mode === 'pause') resume(); else if (mode === 'map') toTitle(); else if (mode === 'card'||mode==='album') toMap(); else if(mode==='studio') $('leave').click(); } if (e.code === 'KeyM') $('mute').click();
 });
 $('iris').addEventListener('animationend', () => $('iris').classList.remove('open'));
 addEventListener('keyup', e => { K[e.code] = false; if (SPIT.includes(e.code)) pov.fire(false); }); addEventListener('blur', () => { clearKeys(); });
 const useTouch = () => { if (!touchy) { touchy = true; $('touch').hidden = !(mode === 'play' || mode === 'swoop'); } };
 canvas.addEventListener('pointerdown', e => {
   audio.start(); if (mode === 'title') { if (photo) { if (photo.t < 0) morph(); return; } mew(1); looks = 1.2; emmy.blink(); return; } if (mode === 'swoop') modeT = 9; if (mode === 'win') modeT += 9; if (mode !== 'play') return;
-  if (e.pointerType === 'mouse') { if (e.button === 2) inp.swatP = true; else { if (!pov.locked) { pov.lock(); pov.cursor(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); } pov.fire(true); } return; } useTouch(); try { canvas.setPointerCapture(e.pointerId); } catch { /* the finger already left */ }
+  if (e.pointerType === 'mouse') { if(e.button===1){pov.face(sim);return;} if (e.button === 2) inp.swatP = true; else { if (!pov.locked) { pov.lock(); pov.cursor(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); } pov.fire(true); } return; } useTouch(); try { canvas.setPointerCapture(e.pointerId); } catch { /* the finger already left */ }
   if (e.clientX < innerWidth * 0.5 && tch.id === null) { tch.id = e.pointerId; tch.ox = e.clientX; tch.oy = e.clientY; tch.dn = false; stick(e.clientX, e.clientY, 0); } else if (tch.look === null) { tch.look = e.pointerId; tch.lx = e.clientX; tch.ly = e.clientY; tch.far = 0; tch.t = performance.now(); }
 });
 canvas.addEventListener('pointermove', e => {
   if (mode === 'title') mouse = (e.clientX / innerWidth - 0.5) * 2;
   if (e.pointerType === 'mouse') { if (mode !== 'play') return; if (pov.locked) { if (Math.abs(e.movementX) < 400 && Math.abs(e.movementY) < 400) pov.turn(e.movementX * 0.0023, e.movementY * 0.0021); } else pov.cursor(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); return; }
   if (e.pointerId === tch.look) { const dx = e.clientX - tch.lx, dy = e.clientY - tch.ly; tch.far += Math.abs(dx) + Math.abs(dy); tch.lx = e.clientX; tch.ly = e.clientY; if (tch.far > 9) pov.turn(dx * 0.0062, dy * 0.0052); return; }
-  if (e.pointerId !== tch.id) return; const R = 40; let x = e.clientX - tch.ox, y = e.clientY - tch.oy; const d = Math.hypot(x, y); /* the stick follows the thumb */ if (d > R) { tch.ox += x * (1 - R / d); tch.oy += y * (1 - R / d); x *= R / d; y *= R / d; }
+  if (e.pointerId !== tch.id) return; const R = 40; let x = e.clientX - tch.ox, y = e.clientY - tch.oy; const d = Math.hypot(x, y); if(d>8)tch.dn=true; /* the stick follows the thumb */ if (d > R) { tch.ox += x * (1 - R / d); tch.oy += y * (1 - R / d); x *= R / d; y *= R / d; }
   tch.x = Math.abs(x / R) < 0.2 ? 0 : clamp(x / R * 1.3, -1, 1); tch.y = Math.abs(y / R) < 0.2 ? 0 : clamp(-y / R * 1.3, -1, 1); stick(null, null, x / R, y / R);
 });
 addEventListener('pointerup', e => { if (e.pointerType === 'mouse') pov.fire(false); });
 document.addEventListener('pointerlockchange', () => { const on = document.pointerLockElement === canvas; pov.onLock(on); if (!on && mode === 'play') pause(); });
-const lift = e => { if (e.pointerId === tch.look) { tch.look = null; if (tch.far < 10 && performance.now() - tch.t < 260 && mode === 'play') pov.fire(true, [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2]); /* tap something to cough at it */ } if (e.pointerId === tch.id) { tch.id = null; tch.x = tch.y = 0; stick(null, null, 0); const s = $('stick').style; s.left = s.top = s.bottom = ''; } if (e.pointerId === tch.jump) tch.jump = false; }; canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
+const lift = e => { if (e.pointerId === tch.look) { tch.look = null; if (tch.far < 10 && performance.now() - tch.t < 260 && mode === 'play') pov.fire(true, [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2]); /* tap something to cough at it */ } if(e.pointerId===tch.id && !tch.dn && mode==='play' && e.type==='pointerup') pov.fire(true,[e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2]);
+  if (e.pointerId === tch.id) { tch.id = null; tch.x = tch.y = 0; stick(null, null, 0); const s = $('stick').style; s.left = s.top = s.bottom = ''; } if (e.pointerId === tch.jump) tch.jump = false; }; canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
 function stick(x, y, v, u = 0) { const s = $('stick'); if (x !== null) { s.style.left = clamp(x - 62, 8, innerWidth) + 'px'; s.style.top = clamp(y - 62, 8, innerHeight - 130) + 'px'; s.style.bottom = 'auto'; } s.firstElementChild.style.transform = `translate(${v * 34}px, ${u * 34}px)`; }
-const hold = (id, dn, up) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { /* same */ } b.classList.add('dn'); dn(); }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, () => { b.classList.remove('dn'); up && up(); }); }; hold('jumpBtn', () => { if (mode === 'play') inp.jumpP = true; if (mode === 'swoop') modeT = 9; tch.jump = 'b'; }, () => { if (tch.jump === 'b') tch.jump = false; }); hold('swatBtn', () => { if (mode === 'play') pov.fire(true); }, () => pov.fire(false)); hold('slipBtn', () => { inp.downP = true; });
+const hold = (id, dn, up) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { /* same */ } b.classList.add('dn'); dn(); }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, () => { b.classList.remove('dn'); up && up(); }); }; hold('pawBtn',()=>{inp.swatP=true;}); hold('centerBtn',()=>pov.face(sim));
+hold('chargeBtn',()=>{tch.charge=true;},()=>{tch.charge=false;});
+hold('jumpBtn', () => { if (mode === 'play') inp.jumpP = true; if (mode === 'swoop') modeT = 9; tch.jump = 'b'; }, () => { if (tch.jump === 'b') tch.jump = false; }); hold('swatBtn', () => { if (mode === 'play') pov.fire(true); }, () => pov.fire(false)); hold('slipBtn', () => { inp.downP = true; });
 let mouse = 0; addEventListener('contextmenu', e => { if (e.target === canvas || e.target.closest?.('#touch')) e.preventDefault(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.sleep(true); } else audio.sleep(false); });
 let turnV = 0;
 function read(dt) {
   let st = (on('KeyD') ? 1 : 0) - (on('KeyA') ? 1 : 0), f = (on('KeyW') || on('ArrowUp') ? 1 : 0) - (on('KeyS') || on('ArrowDown') ? 1 : 0), tu = (on('ArrowRight') || on('KeyE') ? 1 : 0) - (on('ArrowLeft') || on('KeyQ') ? 1 : 0), j = JUMP.some(on); if (tch.x) st = tch.x; if (tch.y) f = tch.y; if (tch.jump) j = true;
-  const g = navigator.getGamepads?.()?.[0]; if (g) { const z = v => (Math.abs(v || 0) > 0.2 ? v : 0); st = z(g.axes[0]) || st; f = -z(g.axes[1]) || f; if (z(g.axes[2]) || z(g.axes[3])) pov.turn(z(g.axes[2]) * 3 * dt, z(g.axes[3]) * 2.2 * dt); const rt = g.buttons[7]?.pressed || g.buttons[5]?.pressed; if (rt !== !!pad.rt && mode === 'play') pov.fire(!!rt); const a = g.buttons[0]?.pressed, b = g.buttons[2]?.pressed || g.buttons[1]?.pressed, s = g.buttons[9]?.pressed, dn = g.buttons[13]?.pressed || g.buttons[10]?.pressed; if (dn && !pad.dn) inp.downP = true; if (a) j = true; if (a && !pad.a) { if (mode === 'play') inp.jumpP = true; else document.querySelector('.screen.show .big')?.click(); } if (b && !pad.b) inp.swatP = true; if (s && !pad.s) mode === 'pause' ? resume() : pause(); pad = { a, b, s, dn, rt: !!rt }; }
-  turnV += (tu * 2.7 - turnV) * Math.min(1, dt * 12); if (mode === 'play') { if (Math.abs(turnV) > 0.02) pov.turn(turnV * dt, 0); pov.drift(dt, sim, !!(f || st), f < 0 && !st); const c = sim.cat, a = Math.sin(pov.look.yaw); if (!f && !st && c.pad && Math.abs(c.vx) < 1.2 && Math.abs(a) > 0.3) c.face = Math.sign(a); /* standing still, she faces where you look */ }
+  const g = navigator.getGamepads?.()?.[0];
+  inp.charge=!!(on('KeyV')||tch.charge||g?.buttons[6]?.pressed);
+  if (g) { const explore=g.buttons[4]?.pressed;
+    if(explore&&!pad.explore&&mode==='play') toggleExplore();
+    const rec=g.buttons[3]?.pressed; if(rec&&!pad.rec&&mode==='play') pov.face(sim); const z = v => (Math.abs(v || 0) > 0.2 ? v : 0); st = z(g.axes[0]) || st; f = -z(g.axes[1]) || f; if (z(g.axes[2]) || z(g.axes[3])) pov.turn(z(g.axes[2]) * 3 * dt, z(g.axes[3]) * 2.2 * dt); const rt = g.buttons[7]?.pressed || g.buttons[5]?.pressed; if (rt !== !!pad.rt && mode === 'play') pov.fire(!!rt); const a = g.buttons[0]?.pressed, b = g.buttons[2]?.pressed || g.buttons[1]?.pressed, s = g.buttons[9]?.pressed, dn = g.buttons[13]?.pressed || g.buttons[10]?.pressed; if (dn && !pad.dn) inp.downP = true; if (a) j = true; if (a && !pad.a) { if (mode === 'play') inp.jumpP = true; else document.querySelector('.screen.show .big')?.click(); } if (b && !pad.b) inp.swatP = true; if (s && !pad.s) mode === 'pause' ? resume() : pause(); pad = { explore, rec, a, b, s, dn, rt: !!rt }; }
+  turnV += (tu * 2.7 - turnV) * Math.min(1, dt * 12); if (mode === 'play') { if (Math.abs(turnV) > 0.02) pov.turn(turnV * dt, 0); pov.drift(dt, sim, !!(f || st), f < 0 && !st); const c = sim.cat, a = Math.sin(pov.look.yaw); if (!sim.roaming && !f && !st && c.pad && Math.abs(c.vx) < 1.2 && Math.abs(a) > 0.3) c.face = Math.sign(a); /* standing still, she faces where you look */ }
+  if(sim.roaming){
+    const a=pov.look.yaw;
+    inp.wx=f*Math.sin(a)-st*Math.cos(a);
+    inp.wz=f*Math.cos(a)+st*Math.sin(a);
+    inp.x=0; inp.jump=j; inp.nudged=false;
+    return;
+  }
   inp.x = mode === 'play' ? sim.assist(f || st ? pov.steer(f, st, sim) : pov.steer(0, 0, sim)) : 0; inp.nudged = !f && !st; inp.jump = j;
 }
 
@@ -167,25 +261,53 @@ const GLIT = ['#ffd24a', '#ffffff', '#ff6a78', '#7ae09a', '#7ac0ff'];
 const at = (th, y, r = sim.R(clamp(y, 0, sim.H)) + PHY.off) => [Math.sin(th) * r, y, Math.cos(th) * r];
 const orig = { spray: ['Pssht!', 'Human: “I have the spray bottle!”'], snowball: ['Splat!', 'Somebody: “Got her!”'] };
 const EV = {
-  jump(e, c) { audio.fx('jump'); fx.burst(...at(c.th, c.y + 0.1), 5, { s: 1.6, up: 1, size: 0.16, t: 0.45, cols: ['#ffffff'] }); if (e.p) tree.bump(e.p, 7); }, jump2(e, c) { audio.fx('jump2'); fx.burst(...at(c.th, c.y + 0.2), 9, { s: 2.4, up: 0.5, size: 0.09, t: 0.5, cols: GLIT, g: 4 }); },
+  toTree(e,c){
+    pov.face(sim);
+    Object.assign(prev,{th:c.th,y:c.y,r:c.r});
+    say('Follow the gold paw.',1);
+  },
+  floorLand(e,c){
+    pov.land(e.v); emmy.land(e.v); audio.fx('land',e.v);
+    if(e.v>6) fx.burst(...at(c.th,c.y+.1,c.r),7,{s:1.9,up:1.3,t:.36,size:.12,cols:['#fff7d9','#d3f4ff']});
+  },
+  treat(e,c) {
+    mew(1); pop(e.n===3?'All three fish!':'Yum!',c.th,c.y+1.4,c.r);
+    fx.burst(e.p.x,e.p.y+1,e.p.z,24,{s:3,up:3,size:.18,t:.7,cols:GLIT});
+  },
+  charged(e,c){EV.jump({},c);pop('Pounce!',c.th,c.y+1.2,c.r);},
+  wave(e){spectacle.wave(e);shake=reduced?0:.12;pop('Shockwave!',e.th,e.y,sim.R(e.y)+.5);},
+  thaw(e){pop('Spring loaded!',e.o.th,e.o.y,sim.R(e.o.y)+.5);},
+  swing(){say('Candy cane express!',1);},
+  iceboost(e,c){EV.jump({},c);say('Instant spring!',1);},
+  snag(){say('Emmy, those lights are attached.',1);},
+  repair(e){say('Santa put one back. How dare he.',1);fx.burst(e.o.x,e.o.y,e.o.z,20,{cols:GLIT});},
+  theft(e){say('Gull stole '+(e.o.type==='catnip'?'the catnip!':'an ornament!')+' Swat it back!',1);},
+  souvenir(){sim.newItem=!save.items[def.id];save.items[def.id]=true;keep();say('Souvenir collected • '+def.item,1);},
+
+  jump(e, c) { audio.fx('jump'); fx.burst(...at(c.th, c.y + 0.1,c.r), 5, { s: 1.6, up: 1, size: 0.16, t: 0.45, cols: ['#ffffff'] }); if (e.p) tree.bump(e.p, 7); }, jump2(e, c) { audio.fx('jump2'); fx.burst(...at(c.th, c.y + 0.2,c.r), 9, { s: 2.4, up: 0.5, size: 0.09, t: 0.5, cols: GLIT, g: 4 }); },
   land(e, c) { pov.land(e.v); audio.fx('land', e.v); emmy.land(e.v); tree.bump(e.p, e.v); if (e.v > 6 && e.p.kind !== 'ground') fx.burst(...at(c.th, c.y + 0.1), 7, { s: 2.6, up: 1.6, size: 0.17, t: 0.55, cols: ['#ffffff', '#dceaff'] }); }, scramble(e, c) { pov.land(3); audio.fx('scramble'); emmy.land(4); tree.bump(e.p, 8); if (Math.random() < 0.3) pop('scrabble!', c.th, c.y + 1.4, c.r, { s: 0.8 }); },
   thread(e, c) { tree.bump(e.p, 3); audio.fx('thread', e.n); fx.burst(...at(c.th, sim.top(e.p)), 5, { s: 1.8, up: 1.5, size: 0.09, t: 0.6, cols: ['#8fd08a', '#e9f3fb'] }); if (e.n > 1) pop(e.n > 5 ? `Boneless! ×${e.n}` : e.n > 3 ? `Noodle! ×${e.n}` : `Threaded ×${e.n}`, c.th, c.y + 1.5, c.r, { c: '#a8f0c0', s: 0.8 + Math.min(e.n, 6) * 0.1 }); },
   ooze(e, c) { audio.fx('ooze'); tree.bump(e.p, 5); if (Math.random() < 0.4) pop(pick(['bloop', 'glorp', 'pours self']), c.th, c.y + 1.2, c.r, { s: 0.85 }); }, grab(e, c) { audio.fx('scramble'); tree.bump(e.p, 6); if (Math.random() < 0.5) pop(pick(['Got it!', 'Claws!', 'Totally planned.']), c.th, c.y + 1.9, c.r, { s: 0.9 }); },
   spring(e, c) { audio.fx('drum'); tree.bump(e.p, 16); emmy.land(9); pop('Boing!', c.th, c.y + 1.2, c.r, { c: '#ffd24a' }); }, swat() { audio.fx('swat'); },
-  knock(e) { audio.fx('knock', { type: e.type, n: sim.combo }); fx.burst(e.x, e.y, e.z, e.type === 'gold' ? 18 : 8, { s: 3.4, up: 2.5, size: 0.17, t: 0.6, cols: e.type === 'gold' ? ['#ffd24a', '#fff3c4'] : GLIT }); if (Math.random() < 0.06) heckle(); if (e.type === 'special' && Math.random() < 0.5) pop(`${def.item}!`, e.o.th, e.y + 0.9, 8, { s: 0.75 }); if (e.type === 'ginger' && Math.random() < 0.3) pop(pick(['“Not the legs!”', '“My buttons!”', '“Tell my wife she’s sweet!”']), e.o.th, e.y + 0.9, sim.R(e.y) + 0.6, { s: 0.75 }); },
-  smash(e) { const c = sim.cat, near = clamp(1 - c.y / 30, 0.12, 1); audio.fx('smash', { glass: isGlass(e.type), v: near }); fx.burst(e.x, 0.3, e.z, isGlass(e.type) ? 9 : 4, { s: 4, up: 4, size: 0.2, t: 0.8, cols: isGlass(e.type) ? GLIT : ['#b5702f', '#fff6ea'] }); },
-  score(e, c0) { panic = Math.min(1, panic + 0.05); const c = $('combo'); if (e.combo > 1) { c.classList.add('on'); c.classList.remove('hit'); void c.offsetWidth; c.classList.add('hit'); c.firstElementChild.textContent = `${e.combo} in a row${e.m > 1 ? `, ×${e.m}` : ''}`; let n = ''; for (const [k, t] of COMBOS) if (e.combo >= k) n = t; c.lastElementChild.textContent = n; } if (e.why === 'orn' && e.type !== 'pickle' && e.type !== 'catnip') pop('+' + e.pts, e.th, e.y + 0.3, sim.R(clamp(e.y, 0, sim.H)) + 0.6, { c: e.type === 'gold' ? '#ffd24a' : e.m > 1 ? '#ffe9a8' : '#fff6ea', s: clamp(0.75 + e.pts / 260, 0.75, 1.6) }); else if (e.why === 'mouse') pop(`Mouse! +${e.pts}`, e.th, e.y + 0.6, sim.R(e.y) + 0.8, { c: '#ffb7cb', s: 1.4 }); else if (e.why === 'dot') pop(`Got the dot! +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { c: '#ff8a8a', s: 1.2 }); else if (e.why === 'bird') pop(`${def.bird === 'gull' ? 'Mine!' : 'Coo!'} +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { s: 1.1 }); else if (e.why === 'gulp') pop(`Gulp! +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { c: '#ffd24a', s: 1.5 }); else if (e.why === 'long') pop(`Long cough! +${e.pts}`, e.th, e.y + 0.4, sim.R(clamp(e.y, 0, sim.H)) + 0.8, { c: '#a8f0c0' }); else if (e.why === 'shot') { fx.burst(...at(e.th, e.y), 22, { s: 5, up: 3, size: 0.26, cols: ['#ffffff', '#9fdcff'] }); pop(`Blocked! +${e.pts}`, c0.th, c0.y + 1, c0.r, { c: '#ffd24a', s: 1.4 }); } else if (e.why === 'nut') pop(`Cracked! +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { c: '#ffd24a', s: 1.2 }); else if (e.why === 'choo') pop('All aboard!', e.th, e.y + 0.6, sim.R(e.y) + 0.8); },
+  knock(e) { audio.fx('knock', { type: e.type, n: sim.combo }); fx.burst(e.x, e.y, e.z, e.type === 'gold' ? 18 : 8, { s: 3.4, up: 2.5, size: 0.17, t: 0.6, cols: e.type === 'gold' ? ['#ffd24a', '#fff3c4'] : GLIT }); if(sim.knocked===4 || sim.knocked===14 || sim.knocked===30) {
+      say(sim.knocked===4?'“What was that?”':sim.knocked===14?'“Somebody get the cat!”':'“SAVE YOURSELVES!”',1);
+    } else if (Math.random() < 0.06) heckle();
+    fx.burst(e.x,e.y,e.z,sim.maximum?13:5,{cols:def.pal.tree,s:2.1,up:1.4,g:8,t:1.25,size:.16}); if (e.type === 'special') pop(`${def.item}!`, e.o.th, e.y + 0.9, 8, { s: 0.75 }); if (e.type === 'ginger' && Math.random() < 0.3) pop(pick(['“Not the legs!”', '“My buttons!”', '“Tell my wife she’s sweet!”']), e.o.th, e.y + 0.9, sim.R(e.y) + 0.6, { s: 0.75 }); },
+  smash(e) { const object=spectacle.impact(e);
+    if(object) say({parcel:'That present is a little flatter now.',spectator:'Somebody: “Right in the cocoa!”',stool:'There goes the good china.'}[object],1);
+    const c = sim.cat, near = clamp(1 - c.y / 30, 0.12, 1); audio.fx('smash', { glass: isGlass(e.type), v: near }); fx.burst(e.x, 0.3, e.z, isGlass(e.type) ? 9 : 4, { s: 4, up: 4, size: 0.2, t: 0.8, cols: isGlass(e.type) ? GLIT : ['#b5702f', '#fff6ea'] }); },
+  score(e, c0) { panic = Math.min(1, panic + 0.05); const c = $('combo'); if (e.combo > 1) { c.classList.add('on'); c.classList.remove('hit'); void c.offsetWidth; c.classList.add('hit'); c.firstElementChild.textContent = `${e.combo} in a row${e.m > 1 ? `, ×${e.m}` : ''}`; let n = ''; for (const [k, t] of COMBOS) if (e.combo >= k) n = t; c.querySelector('span').textContent = n; } if (e.why === 'orn' && e.type !== 'pickle' && e.type !== 'catnip') pop('+' + e.pts, e.th, e.y + 0.3, sim.R(clamp(e.y, 0, sim.H)) + 0.6, { c: e.type === 'gold' ? '#ffd24a' : e.m > 1 ? '#ffe9a8' : '#fff6ea', s: clamp(0.75 + e.pts / 260, 0.75, 1.6) }); else if (e.why === 'mouse') pop(`Mouse! +${e.pts}`, e.th, e.y + 0.6, sim.R(e.y) + 0.8, { c: '#ffb7cb', s: 1.4 }); else if (e.why === 'dot') pop(`Got the dot! +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { c: '#ff8a8a', s: 1.2 }); else if (e.why === 'bird') pop(`${def.bird === 'gull' ? 'Mine!' : 'Coo!'} +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { s: 1.1 }); else if (e.why === 'gulp') pop(`Gulp! +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { c: '#ffd24a', s: 1.5 }); else if (e.why === 'long') pop(`Long cough! +${e.pts}`, e.th, e.y + 0.4, sim.R(clamp(e.y, 0, sim.H)) + 0.8, { c: '#a8f0c0' }); else if (e.why === 'shot') { fx.burst(...at(e.th, e.y), 22, { s: 5, up: 3, size: 0.26, cols: ['#ffffff', '#9fdcff'] }); pop(`Blocked! +${e.pts}`, c0.th, c0.y + 1, c0.r, { c: '#ffd24a', s: 1.4 }); } else if (e.why === 'nut') pop(`Cracked! +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { c: '#ffd24a', s: 1.2 }); else if (e.why === 'choo') pop('All aboard!', e.th, e.y + 0.6, sim.R(e.y) + 0.8); },
   hit(e) { fx.burst(e.x, e.y, e.z, 7, { s: 3, up: 2, size: 0.2, t: 0.5, g: 6, cols: ['#7d7263', '#94897a', '#d9cdb9'] }); }, needles(e) { audio.fx('puff'); fx.burst(e.x, e.y, e.z, 5, { s: 2, up: 1, size: 0.16, t: 0.5, cols: ['#4f8a4a', '#8fd08a'] }); },
   plop(e) { audio.fx('puff'); fx.burst(e.x, e.y, e.z, 6, { s: 2, up: 2, size: 0.2, t: 0.5, cols: ['#7d7263', '#d9cdb9'] }); if (Math.random() < 0.3) say(pick(PLOPS)); }, clink(e) { audio.fx('clink'); fx.burst(e.x, e.y, e.z, 12, { s: 4, up: 3, size: 0.24, t: 0.7, cols: ['#ffd24a', '#fff3c4'] }); say('Clink. The star is a paws-on job.', 1); },
   comboEnd() { $('combo').classList.remove('on'); }, gust(e) { audio.fx('gust'); say(e.d > 0 ? 'Gust! It is blowing right.' : 'Gust! It is blowing left.', 1); }, slip() {},
   fall(e, c) { audio.fx('fall'); audio.duck(0.25, 0.1); $('combo').classList.remove('on'); say(pick(FALLS), 1); pop(pick(['Mrrow!', 'Uh oh!', 'NOPE!']), c.th, c.y + 1.5, c.r, { s: 1.6, c: '#ffd24a' }); }, splatcat(e) { audio.fx('splatcat'); shake = 0.35; fx.burst(Math.sin(e.th) * e.r, 0.3, Math.cos(e.th) * e.r, 34, { s: 6, up: 6, size: 0.36, t: 1, cols: def.ground === 'water' ? ['#9fdcff', '#ffffff'] : ['#ffffff', '#dceaff'] }); if (sim.tries > 1) $('iris').className = 'shut'; },
   respawn(e, c) { pov.face(sim); $('iris').className = 'open'; setTimeout(() => { if ($('iris').className === 'open') $('iris').className = ''; }, 700); audio.duck(1); mew(2); cam.th = c.th; cam.y = c.y; say(sim.tries === 1 ? 'Last try. No pressure. Some pressure.' : 'Two tries left. The other six lives are in storage.', 1); }, over() { audio.fx('over'); audio.duck(0.2); go('over'); },
-  nap(e, c) { audio.fx('nap'); setTimeout(() => mode === 'play' && mew(1), 500); pop('Nap spot saved', c.th, c.y + 1.7, c.r, { c: '#a8f0c0', s: 1.2 }); fx.burst(...at(c.th, c.y + 0.6), 20, { s: 3, up: 4, cols: ['#a8f0c0', '#ffd24a'], t: 0.9, g: 6 }); }, wreath(e) { audio.fx('wreath'); emmy.land(2); fx.burst(...at(e.th, e.y), 24, { s: 4, up: 4, cols: ['#2f8f4f', '#e0162b', '#ffd24a'], t: 0.8 }); },
+  nap(e, c) { audio.fx('nap'); setTimeout(() => mode === 'play' && mew(1), 500); pop('Nap spot saved', c.th, c.y + 1.7, c.r, { c: '#a8f0c0', s: 1.2 }); fx.burst(...at(c.th, c.y + 0.6), 20, { s: 3, up: 4, cols: ['#a8f0c0', '#ffd24a'], t: 0.9, g: 6 }); }, wreath(e) { if(def.flip)say('Which way is up?!',1); audio.fx('wreath'); emmy.land(2); fx.burst(...at(e.th, e.y), 24, { s: 4, up: 4, cols: ['#2f8f4f', '#e0162b', '#ffd24a'], t: 0.8 }); },
   pickle(e, c) { audio.fx('pickle'); shake = 0.25; pop('PICKLE!!', c.th, c.y + 1.6, c.r, { c: '#a5dc62', s: 2 }); say('Emmy found the Christmas pickle. Emmy is leaving.', 1); fx.burst(...at(c.th, c.y + 0.4), 30, { s: 5, up: 2, cols: ['#7cc242', '#c8f08a'], t: 0.9 }); }, zoom(e, c) { audio.fx('zoom'); mew(2); audio.tempo(1.25); pop(e.nip ? 'CATNIP!' : 'ZOOMIES!', c.th, c.y + 1.6, c.r, { c: '#6fe08a', s: 1.8 }); say(e.nip ? 'Catnip sock. Double points, zero judgement.' : 'Zoomies! Double points!', 1); },
-  dot() { audio.fx('dot'); }, choo() { audio.fx('choo'); }, hurt(e, c) { pov.hurt(); audio.fx('hurt'); shake = 0.3; $('combo').classList.remove('on'); pop(pick({ bird: ['Bonk!', 'Rude!'], nut: ['CHOMP!'], icicle: ['Brrr!'], spray: ['Pssht!', 'Betrayal!'], snowball: ['Splat!'] }[e.why] || ['Ow!']), c.th, c.y + 1.4, c.r, { c: '#ff9aa4', s: 1.3 }); }, birdhit(e) { audio.fx('bird'); fx.burst(...at(e.th, e.y), 16, { s: 3, up: 2, size: 0.26, g: 3, t: 1.3, cols: ['#ffffff', '#c9d3df'] }); }, nuthit(e) { audio.fx('nut'); fx.burst(...at(e.th, e.y + 0.8), 16, { s: 4, up: 4, cols: ['#c4142b', '#1b2a55', '#ffd24a'] }); }, chomp() { audio.fx('chomp'); },
-  crackle() { audio.fx('creak'); }, icebreak(e) { audio.fx('ice'); fx.burst(...at(e.th, e.y), 14, { s: 3, up: 3, cols: ['#dff8ff', '#8fd4f7'] }); }, aim(e) { audio.fx('aim'); say(orig[e.skin][1], 0); }, splat(e) { audio.fx('splat'); fx.burst(...at(e.th, e.y), 18, { s: 4, up: 3, size: 0.24, cols: e.skin === 'spray' ? ['#7fd4ff', '#d8f4ff'] : ['#ffffff', '#dceaff'] }); }, creak() { audio.fx('creak'); }, snap(e) { audio.fx('snap'); pop('snap', e.p.th, e.p.y + 0.5, sim.R(e.p.y) + 0.6, { s: 0.9 }); }, bigsmash(e) { audio.fx('bigsmash'); fx.burst(Math.sin(e.th) * e.r, 0.4, Math.cos(e.th) * e.r, 30, { s: 7, up: 7, size: 0.32, t: 1, cols: GLIT }); },
+  dot() { audio.fx('dot'); }, choo() { audio.fx('choo'); }, hurt(e, c) { pov.hurt(); audio.fx('hurt'); shake = 0.3; $('combo').classList.remove('on'); pop(pick({ bird: ['Bonk!', 'Rude!'], nut: ['CHOMP!'], icicle: ['Brrr!'], spray: ['Pssht!', 'Betrayal!'], snowball: ['Splat!'] }[e.why] || ['Ow!']), c.th, c.y + 1.4, c.r, { c: '#ff9aa4', s: 1.3 }); }, birdhit(e) { audio.fx('bird'); fx.burst(...at(e.th, e.y), 16, { s: 3, up: 2, size: 0.26, g: 3, t: 1.3, cols: ['#ffffff', '#c9d3df'] }); }, nuthit(e) { audio.fx('nut'); if(e.gulp)fx.burst(...at(e.th,e.y+1),70,{s:10,up:9,cols:GLIT}); fx.burst(...at(e.th, e.y + 0.8), 16, { s: 4, up: 4, cols: ['#c4142b', '#1b2a55', '#ffd24a'] }); }, chomp() { audio.fx('chomp'); },
+  crackle() { audio.fx('creak'); }, icebreak(e) { audio.fx('ice'); fx.burst(...at(e.th, e.y), 14, { s: 3, up: 3, cols: ['#dff8ff', '#8fd4f7'] }); }, aim(e) { audio.fx('aim'); say(orig[e.skin][1], 0); }, splat(e) { audio.fx('splat'); fx.burst(...at(e.th, e.y), 18, { s: 4, up: 3, size: 0.24, cols: e.skin === 'spray' ? ['#7fd4ff', '#d8f4ff'] : ['#ffffff', '#dceaff'] }); }, creak() { audio.fx('creak'); }, snap(e) { audio.fx('snap'); pop('snap', e.p.th, e.p.y + 0.5, sim.R(e.p.y) + 0.6, { s: 0.9 }); }, bigsmash(e) { spectacle.breakTwig(e); audio.fx('bigsmash'); fx.burst(Math.sin(e.th) * e.r, 0.4, Math.cos(e.th) * e.r, 30, { s: 7, up: 7, size: 0.32, t: 1, cols: GLIT }); },
   mouse(e) { audio.fx('squeak'); pop('squeak?', e.th, e.y + 1, sim.R(e.y) + 0.6, { s: 0.85, c: '#ffd9e2' }); }, squeak() { audio.fx('squeak'); }, caught(e) { audio.fx('caught'); fx.burst(...at(e.th, e.y + 0.4), 16, { s: 3, up: 4, cols: ['#ffb7cb', '#ffffff', '#ffd24a'] }); if (sim.mice === 1) say('Mouse caught, scolded, and released.', 1); },
-  pounce() { mew(1); $('combo').classList.remove('on'); slowTo(0.45, 0.5); }, starhit() { audio.fx('starhit'); audio.duck(0.12, 0.05); shake = 0.5; slowTo(0.22, 1.0); fx.burst(0, sim.H + 2.6, 0, 60, { s: 9, up: 6, size: 0.34, t: 1.5, g: 7, cols: ['#ffd24a', '#fff3c4', '#ffffff'] }); say('Star: detached.', 1); }, starcrash(e) { audio.fx('starcrash'); shake = 0.6; fx.burst(e.x, 0.6, e.z, 80, { s: 10, up: 11, size: 0.4, t: 1.5, cols: ['#ffd24a', '#fff3c4', '#ff6a78'] }); panic = 1; blackout = 1.5; }, win() { go('win'); audio.fx('win'); audio.duck(0.6); },
+  pounce() { $('touch').hidden=true; $('hud').hidden=true; mew(1); $('combo').classList.remove('on'); slowTo(0.45, 0.5); }, starhit() { audio.fx('starhit'); audio.duck(0.12, 0.05); shake = 0.5; slowTo(0.22, 1.0); fx.burst(0, sim.H + 2.6, 0, 60, { s: 9, up: 6, size: 0.34, t: 1.5, g: 7, cols: ['#ffd24a', '#fff3c4', '#ffffff'] }); say('Star: detached.', 1); }, starcrash(e) { elapsed=.001; say(stories[def.id][1],1); audio.fx('starcrash'); shake = 0.6; fx.burst(e.x, 0.6, e.z, 80, { s: 10, up: 11, size: 0.4, t: 1.5, cols: ['#ffd24a', '#fff3c4', '#ff6a78'] }); panic = 1; blackout = 1.5; }, win() { go('win'); audio.fx('win'); audio.duck(0.6); },
 };
 let blackout = 0; const slowTo = (v, t) => { slow = v; slowT = t; };
 
@@ -205,23 +327,41 @@ function shoot(dt, t) {
   if (!fp() && behind) { behind = false; if (sim.cat.state === 'star') { cut0.copy(camera.position); cutQ.copy(camera.quaternion); cutT = 0; } }
   if (fp()) {
     behind = true;
-    const c = sim.cat; pov.view(dt, t, sim, eye.th, eye.y, eye.r, camera, sagNow, portrait); if (sim.tilt) { camera.position.applyQuaternion(world.quaternion); camera.quaternion.premultiply(world.quaternion); }
-    let f = (portrait ? 68 : camera.aspect < 1.25 ? 62 : 57) + (c.zoom > 0 ? 7 : 0) + (c.gliding ? 4 : 0); if (mode === 'swoop') { const k = ease(clamp(modeT / 1.5, 0, 1)); P1.copy(camera.position); Q1.copy(camera.quaternion); camera.position.lerpVectors(swoop0, P1, k); camera.quaternion.slerpQuaternions(swoopQ, Q1, ease(k)); f = lerp(camera.userData.fov + 17, f, k); } else f = lerp(camera.fov, f, 1 - Math.exp(-dt * 8)); if (Math.abs(f - camera.fov) > 0.05) lens(f);
-    if (shake > 0) { shake = Math.max(0, shake - dt * 0.9); camera.rotateZ((Math.random() - 0.5) * shake * 0.12); camera.rotateX((Math.random() - 0.5) * shake * 0.1); }
+    const c = sim.cat; pov.view(dt, t, sim, eye.th, eye.y, eye.r, camera, sagNow, portrait); if (world.quaternion.w!==1) { camera.position.applyQuaternion(world.quaternion); camera.quaternion.premultiply(world.quaternion); }
+    let f = (portrait ? 68 : camera.aspect < 1.25 ? 62 : 57) + (pov.aiming ? -3 : 5) + (c.zoom > 0 ? 7 : 0) + (c.gliding ? 4 : 0); if (mode === 'swoop') { const k = ease(clamp(modeT / 1.5, 0, 1)); P1.copy(camera.position); Q1.copy(camera.quaternion); camera.position.lerpVectors(swoop0, P1, k); camera.quaternion.slerpQuaternions(swoopQ, Q1, ease(k)); f = lerp(camera.userData.fov + 17, f, k); } else f = lerp(camera.fov, f, 1 - Math.exp(-dt * 8)); if (Math.abs(f - camera.fov) > 0.05) lens(f);
+    if (!reduced && shake > 0) { shake = Math.max(0, shake - dt * 0.9); camera.rotateZ((Math.random() - 0.5) * shake * 0.12); camera.rotateX((Math.random() - 0.5) * shake * 0.1); }
     cam.th = c.th; cam.y = c.y; const a = Math.atan2(camera.position.x, camera.position.z) - 0.62; key.position.set(Math.sin(a) * 20, camera.position.y + 17, Math.cos(a) * 20); key.target.position.set(0, camera.position.y - 1, 0); return;
   }
   const c = sim.cat, wide = portrait ? 1.32 : 1;
-  if (mode === 'title') { const a = 0.32 + Math.sin(t * 0.13) * 0.1, p = sim.main[1], r = sim.R(p.y) + PHY.off, b = p.th + (portrait ? 0.02 : -0.26) + a * 0.12; V.set(Math.sin(b) * (r + (portrait ? 7.6 : 6.2)), p.y + 1.35, Math.cos(b) * (r + (portrait ? 7.6 : 6.2))); W.set(Math.sin(b) * 2, p.y + (portrait ? -0.9 : 0.75), Math.cos(b) * 2); }
-  else if (mode === 'map') { const a = t * 0.07; V.set(Math.sin(a) * 22, sim.H * 0.5, Math.cos(a) * 22); W.set(0, sim.H * 0.45, 0); }
+  if (mode==='studio') {
+    const a=c.th+photoAngle, d=portrait?4.25:3.45;
+    W.copy(emmy.root.position); W.y+=1.02;
+    V.set(W.x+Math.sin(a)*d,W.y+.36,W.z+Math.cos(a)*d);
+    V.applyQuaternion(world.quaternion);W.applyQuaternion(world.quaternion);
+  }
+  else if (mode === 'title') { const a = 0.32 + Math.sin(t * 0.13) * 0.1, p = sim.main[1], r = sim.R(p.y) + PHY.off, b = p.th + (portrait ? 0.02 : -0.26) + a * 0.12; V.set(Math.sin(b) * (r + (portrait ? 7.6 : 6.2)), p.y + 1.35, Math.cos(b) * (r + (portrait ? 7.6 : 6.2))); W.set(Math.sin(b) * 2, p.y + (portrait ? -0.9 : 0.75), Math.cos(b) * 2); }
+  else if (mode === 'map'||mode==='album') { const a = t * 0.07; V.set(Math.sin(a) * 22, sim.H * 0.5, Math.cos(a) * 22); W.set(0, sim.H * 0.45, 0); }
   else if (mode === 'card') { // the postcard: tree in the middle, landmark over its shoulder
     const k = ease(Math.min(1, modeT / 7)), a = (def.view || 0) + lerp(1.0, portrait ? 0.3 : 0.5, k) + Math.sin(modeT * 0.15) * 0.05, r = def.inside ? 23 : 25.5, y = lerp(sim.H * 0.5, 8.5, k), side = portrait ? 1.5 : 1; V.set(Math.sin(a) * r, y, Math.cos(a) * r); W.set(Math.cos(a) * side, y + (portrait ? -1.5 : 4.2), -Math.sin(a) * side);
   }
   else if (c.state === 'star' || c.state === 'win' || mode === 'win' || mode === 'report' || mode === 'end') { const H = sim.H, down = sim.star.s === 1 && c.state === 'star', a = cam.th + (cam.spin = (cam.spin || 0) + dt * (mode === 'end' ? 0.035 : 0.22)), D = (mode === 'end' ? 7.4 : 8.2) * wide; if (c.state === 'star' && c.t < 0.1) cam.spin = 0; V.set(Math.sin(a) * D, H + 4.4, Math.cos(a) * D); W.set(0, H + 2.5, 0); if (down) { const k = clamp((sim.star.y < H ? (H - sim.star.y) / 9 : 0), 0, 1); W.lerp(new T.Vector3(sim.star.x, sim.star.y, sim.star.z), ease(k) * 0.85); } if (mode === 'report' || mode === 'end') W.y -= portrait ? 1.6 : 0; if (mode === 'end' && !portrait) { const o = 1.9 * clamp(camera.aspect / 1.4, 1, 1.55); W.x -= Math.cos(a) * o; W.z += Math.sin(a) * o; } }
   else chase(dt, c, V);
+  if(elapsed>0 && ['play','win','report'].includes(mode) && c.won){
+    const k=ease(clamp(elapsed/1.3,0,1));
+    if(level===0){
+      V.lerp(AX.set(23,10,1),k);W.lerp(AX.set(0,5,13),k);
+      const close=ease(clamp((elapsed-1.7)/1.3,0,1));
+      V.lerp(AX.set(15,2.8,10),close); W.lerp(AX.set(9,1.28,14),close);
+    } else {
+      const a=cam.th+elapsed*.32, d=(def.inside?22:34)*wide;
+      V.lerp(AX.set(Math.sin(a)*d,16,Math.cos(a)*d),k);
+      W.lerp(AX.set(0,11,0),k);
+    }
+  }
   const fov = camera.userData.fov + (mode === 'card' ? 17 : mode === 'map' ? 12 : mode === 'swoop' ? 17 * (1 - ease(clamp(modeT / 1.5, 0, 1))) : 0); if (Math.abs(fov - camera.fov) > 0.05) lens(fov);
   if (mode === 'swoop') { const k = ease(clamp(modeT / 1.5, 0, 1)), a0 = Math.atan2(swoop0.x, swoop0.z), r0 = Math.hypot(swoop0.x, swoop0.z), a1 = Math.atan2(V.x, V.z), r1 = Math.hypot(V.x, V.z), a = a0 + wrap(a1 - a0) * k, r = lerp(r0, r1, k); V.set(Math.sin(a) * r, lerp(swoop0.y, V.y, k), Math.cos(a) * r); }
-  if (sim.tilt && (mode === 'play' || c.state === 'star' || mode === 'win')) { V.applyQuaternion(world.quaternion); W.applyQuaternion(world.quaternion); }
-  if (shake > 0) { shake = Math.max(0, shake - dt * 0.9); V.x += (Math.random() - 0.5) * shake * 0.7; V.y += (Math.random() - 0.5) * shake * 0.7; }
+  if (!elapsed && (mode === 'play' || mode === 'win')) { V.applyQuaternion(world.quaternion); W.applyQuaternion(world.quaternion); }
+  if (!reduced && shake > 0) { shake = Math.max(0, shake - dt * 0.9); V.x += (Math.random() - 0.5) * shake * 0.7; V.y += (Math.random() - 0.5) * shake * 0.7; }
   camera.position.copy(V); camera.lookAt(W); if (cutT < 0.55) { cutT += dt; const k = ease(clamp(cutT / 0.55, 0, 1)); Q1.copy(camera.quaternion); camera.position.lerpVectors(cut0, V, k); camera.quaternion.slerpQuaternions(cutQ, Q1, k); } const a = Math.atan2(V.x, V.z) - 0.62; key.position.set(Math.sin(a) * 20, V.y + 17, Math.cos(a) * 20); key.target.position.set(0, V.y - 1, 0);
 }
 
@@ -229,28 +369,53 @@ function shoot(dt, t) {
 const STEP = 1 / 120, pose = {}, lane = (x, y) => sim.lane(x, y); let lastT = 0, frames = 0, spent = 0, calm = 0;
 function frame(now) {
   requestAnimationFrame(frame); const raw = (now - lastT) / 1000; lastT = now; if (!(raw > 0)) return; const dt = Math.min(raw, 0.05); tuneUp(raw); if (!sim) return;
-  read(dt); if (slowT > 0) { slowT -= dt; if (slowT <= 0) slow = 1; } const live = mode === 'play' || mode === 'win', g = mode === 'pause' ? 0 : dt; T0 += g; clock.value = T0; modeT += dt; const c = sim.cat;
+  read(dt); if (slowT > 0) { slowT -= dt; if (slowT <= 0) slow = 1; } const live = mode === 'play' || mode === 'win', g = mode === 'pause'||mode==='studio' ? 0 : dt; T0 += g; clock.value = T0; modeT += dt; const c = sim.cat;
   if (mode === 'swoop' && modeT > 1.5) go('play'); develop(dt);
-  if (mode === 'play' && c.state === 'play') { const idle = c.pad && Math.abs(c.vx) < 0.4 && pov.look.quiet > 1; nag = idle ? nag + dt : 0; if (nag > 4.5) { nag = -2.5; mew(2); if (Math.random() < 0.5) say(pick(NAGS)); } else if ((chat -= dt) < 0) mew(1); } // she is not timid
+  if (mode === 'play' && c.state === 'play' && !sim.roaming) { const idle = c.pad && Math.abs(c.vx) < 0.4 && pov.look.quiet > 1; nag = idle ? nag + dt : 0; if (nag > 4.5) { nag = -2.5; mew(2); if (Math.random() < 0.5) say(pick(NAGS)); } else if ((chat -= dt) < 0) mew(1); } // she is not timid
   if (mode === 'pause') for (const [s, n] of [[2, 1], [7, 2], [14, 3]]) if (modeT >= s && modeT - dt < s) mew(n);
   if (live) { acc += dt * slow; let n = 0; while (acc >= STEP && n++ < 14) { acc -= STEP; prev.th = c.th; prev.y = c.y; prev.r = c.r; if (EMMY.auto) EMMY.auto(sim, inp); sim.step(STEP, inp); inp.jumpP = inp.swatP = inp.downP = false; if (sim.ev.length) { for (const e of sim.ev.splice(0)) EV[e.t]?.(e, c); } } if (n > 13) acc = 0; }
   if (mode !== 'play') inp.jumpP = inp.swatP = inp.downP = false;
   const k = live ? acc / STEP : 1, far = Math.abs(c.y - prev.y) > 2 || Math.abs(c.th - prev.th) > 1, th = far ? c.th : lerp(prev.th, c.th, k), y = far ? c.y : lerp(prev.y, c.y, k), r = far ? c.r : lerp(prev.r, c.r, k);
-  if (sim.def.haz?.sway) { AX.set(Math.cos(sim.tiltPhi), 0, -Math.sin(sim.tiltPhi)); world.quaternion.setFromAxisAngle(AX, sim.tilt); }
+  if(elapsed>0 && live) elapsed+=dt;
+  if(live) {
+    const sway=(reduced?0:sim.tilt), wobble=reduced?0:sim.wobble*.035*Math.sin(T0*11);
+    const lean=sim.percent*.00045;
+    const tip=level===0&&elapsed?1.34*ease(clamp(elapsed/1.65,0,1)):0;
+    if(sim.roaming) world.quaternion.identity();
+    else world.rotation.set(tip+sway*Math.cos(sim.tiltPhi)+lean+wobble,0,-sway*Math.sin(sim.tiltPhi)+wobble*.6);
+  }
+  spectacle.update(T0,g,elapsed,mode==='play' && c.state==='play', mode==='studio',camera);
+  sim.idle=!['play','swoop','pause'].includes(mode);
   if (blackout > 0) { blackout -= dt; tree.dim(Math.random() < 0.5 ? 0.15 : clamp(1.2 - blackout, 0, 1)); if (blackout <= 0) tree.dim(1); }
-  const first = fp(); sagNow = tree.update(sim, T0, g * slow, camera); panic = Math.max(0, panic - dt * 0.12); place.update(T0, g, { panic }); fx.update(g * slow);
+  const first = fp(); sagNow = tree.update(sim, T0, g * slow, camera); panic = Math.max(0, panic - dt * 0.12); place.update(T0, g, { roaming:sim.roaming, panic:Math.min(1,panic+sim.percent*.008) }); fx.update(g * slow);
   // Emmy herself
   const top = c.state === 'win' || (c.state === 'star' && c.t > 0.56), idle = mode === 'title' || mode === 'card' || mode === 'map'; Object.assign(pose, { mode: c.state === 'tumble' ? 'tumble' : top || idle ? 'sit' : 'play', vx: c.vx, vy: c.state === 'star' ? 6 : c.vy, face: c.face, on: !!c.pad, glide: c.gliding, flip: c.flip, swat: c.swatT, stun: c.stun, zoom: c.zoom, th, look: 0, turn: 0.35, wink: false, hang: c.hang && c.state === 'play' ? c.hang.k || 0 : -1, ooze: !!c.skip && c.vy < 0 && !c.pad && !c.hang, wood: !!c.pad && !c.pad.ring && c.pad.kind !== 'ground', lane, aim: first ? pov.look : null, cough: first ? pov.kick : 0, lick: first && pov.licking, busy: pov.look.quiet < 1.2 });
-  let ey = y - (c.pad ? sagNow : 0), er = r, eth = th;
-  if (mode === 'title') { const p = sim.main[1]; ey = p.y; er = sim.R(p.y) + PHY.off; eth = p.th; pose.th = eth; const k = photo ? 0 : ease(settle); pose.turn = lerp(Math.atan2(camera.position.x, camera.position.z) - eth, portrait ? -0.12 : -0.42, k); looks = Math.max(0, looks - dt); pose.look = mouse * 0.55 * k; pose.calm = 1 - k; pose.zoom = looks; } if (top) { pose.th = camera.position.x || camera.position.z ? Math.atan2(camera.position.x, camera.position.z) : 0; pose.turn = 0.2; }
+  pose.heading=sim.roaming && mode!=='studio'?sim.arena.yaw:null;
+  pose.skid=sim.roaming && sim.arena.skid && mode!=='studio';
+  if(sim.roaming){pose.th=0;pose.wood=false;pose.lane=null;}
+  pose.studio=mode==='studio';pose.charge=c.charge;pose.glance=c.glance;pose.balance=sim.wind+sim.tilt*20;
+  if(mode==='studio'){
+    Object.assign(pose,{mode:photoPose===2?'play':'sit',turn:photoAngle,aim:null,swat:photoPose===1?.12:0,glide:photoPose===2,on:photoPose!==2,wink:photoPose===3,hang:-1,flip:0,charge:0,glance:0,vx:0,vy:0});
+  }
+  let ey = y + (def.id==='home'&&(c.pad?.kind==='ground'||(c.pad===sim.arena.floor&&r<15.5))?.072:0) + (mode==='studio'&&photoPose===2?.38:0) - (c.pad ? sagNow : 0), er = r, eth = th;
+  if (mode === 'title') { const p = sim.main[1]; ey = p.y; er = sim.R(p.y) + PHY.off; eth = p.th; pose.th = eth; const k = photo ? 0 : ease(settle); pose.turn = lerp(Math.atan2(camera.position.x, camera.position.z) - eth, portrait ? -.22 : -.86, k); looks = Math.max(0, looks - dt); pose.look = (mouse*.34+(portrait?.2:.52))*k; pose.calm = 1 - k; pose.zoom = looks; } if (top) { pose.th = camera.position.x || camera.position.z ? Math.atan2(camera.position.x, camera.position.z) : 0; pose.turn = 0.2; }
   if (box && Math.random() < dt * 1.4) fx.burst((Math.random() - 0.5) * 9, sim.H + 5 + Math.random() * 3, (Math.random() - 0.5) * 9, 26, { s: 5, up: 1, size: 0.26, t: 1.5, g: 4, cols: GLIT });
-  emmy.root.position.set(Math.sin(eth) * er, ey, Math.cos(eth) * er); emmy.root.visible = !(photo && !photo.wiping && mode === 'title') && !(c.inv > 0 && c.state === 'play' && live && Math.sin(T0 * 34) > 0.55 && c.stun <= 0); emmy.update(Math.max(1e-4, g * (slow < 1 ? 0.5 : 1)), T0, pose);
+  emmy.root.position.set(Math.sin(eth) * er, ey, Math.cos(eth) * er);
+  const boxed=level===0 && elapsed>1.45 && ['play','win','report'].includes(mode);
+  if(boxed){
+    const inv=Qi.copy(world.quaternion).invert();
+    emmy.root.position.copy(spectacle.box.position).applyQuaternion(inv);
+    pose.th=2.13;pose.turn=0;
+  } else emmy.root.quaternion.identity(); emmy.root.visible = !(photo && !photo.wiping && mode === 'title') && !(c.inv > 0 && c.state === 'play' && live && Math.sin(T0 * 34) > 0.55 && c.stun <= 0); emmy.update(Math.max(1e-4, (mode==='studio'?dt:g) * (slow < 1 ? 0.5 : 1)), T0, pose);
+  if(boxed)emmy.root.quaternion.premultiply(Qi.copy(world.quaternion).invert());
   Object.assign(eye, { th, y, r }); if (c.zoom > 0 && live) { fx.burst(...at(c.th + (Math.random() - 0.5) * 0.6, c.y + 0.4 + Math.random() * 2, c.r + 0.6), 1, { s: 0.8, up: 0.8, size: 0.24, t: 0.6, g: 1, cols: ['#6fe08a', '#ffd24a', '#7ac0ff', '#ff8fb0'] }); if (c.zoom < 0.05) audio.tempo(1); } else if (c.zoom <= 0 && c.zoom > -0.05) audio.tempo(1);
   tree.part(emmy.root.position.x, emmy.root.position.y, emmy.root.position.z, mode === 'title' || mode === 'card' || mode === 'map' ? 0 : 0.55);
-  shoot(dt, T0); see.value.w = -1; if (first) { camera.updateMatrixWorld(); if (pov.shoot(mode === 'play' ? dt * slow : 0, sim, camera, Qi.copy(world.quaternion).invert(), emmy.mouth(M1))) { M1.applyQuaternion(Qi); fx.burst(M1.x, M1.y, M1.z, 6, { s: 2.2, up: 1.4, size: 0.1, t: 0.4, g: 6, cols: ['#7d7263', '#d9cdb9', '#ffffff'] }); } V.copy(emmy.root.position); V.y += 0.6; V.applyQuaternion(world.quaternion).applyMatrix4(camera.matrixWorldInverse); see.value.set(V.x, V.y, V.z, see.inside); } pov.fur(sim, T0); sights(first); const u = snow.material.uniforms; u.uC.value.copy(camera.position); if (snow.visible) { windX += sim.wind * g * 3.2; u.uW.value = windX; u.uX.value.set(Math.cos(cam.th), -Math.sin(cam.th)); }
-  if (live || mode === 'swoop') { hud(); if (sayT > 0 && (sayT -= dt) <= 0) $('say').classList.remove('on'); sayQ -= dt; if (mode === 'play' && (calm += dt) > 13) { calm = 0; heckle(); } }
+  shoot(dt, T0); see.value.w = -1; if (first || mode==='studio') { camera.updateMatrixWorld(); if (first && mode==='play' && pov.shoot(dt * slow, sim, camera, Qi.copy(world.quaternion).invert(), emmy.mouth(M1))) { M1.applyQuaternion(Qi); fx.burst(M1.x, M1.y, M1.z, 6, { s: 2.2, up: 1.4, size: 0.1, t: 0.4, g: 6, cols: ['#7d7263', '#d9cdb9', '#ffffff'] }); } V.copy(emmy.root.position); V.y += 0.6; V.applyQuaternion(world.quaternion).applyMatrix4(camera.matrixWorldInverse); see.value.set(V.x,V.y,V.z,mode==='studio'?0:see.inside); } pov.fur(sim, T0); sights(first); const u = snow.material.uniforms; u.uC.value.copy(camera.position); if (snow.visible) { windX += sim.wind * g * 3.2; u.uW.value = windX; u.uX.value.set(Math.cos(cam.th), -Math.sin(cam.th)); }
+  if (live || mode === 'swoop') { hud(); if (sayT > 0 && (sayT -= dt) <= 0) $('say').classList.remove('on'); sayQ -= dt; if (mode === 'play' && !sim.roaming && c.state==='play' && (calm += dt) > 13) { calm = 0; heckle(); } }
   if (mode === 'win' && modeT > 3.4) { go('report'); finish(true); } if (mode === 'over' && modeT > 1.1) { go('report'); finish(false); }
-  renderer.render(scene, camera); if (photo && mode === 'title') photo.draw(renderer, innerWidth, innerHeight, portrait, camera, emmy.marks(), T0, mouse);
+  renderer.render(scene, camera);
+  if(grabFrame){grabFrame=false;postcard(canvas,sim,pine,mode==='report'?reportData:null);}
+  if (photo && mode === 'title') photo.draw(renderer, innerWidth, innerHeight, portrait, camera, emmy.marks(), T0, mouse);
 }
 let windX = 0, warm = 0, was = null, locked = false;
 // Sharpness follows the frame rate. If drawing fewer pixels does not help, the screen itself is slow (Low Power Mode), so put them back.
@@ -266,5 +431,5 @@ const EMMY = window.EMMY = { get photo() { return photo; }, morph, get emmy() { 
 (async () => {
   try { await Promise.race([Promise.all([document.fonts.load('700 64px "Mountains of Christmas"'), document.fonts.load('600 20px Fredoka')]), new Promise(r => setTimeout(r, 1800))]); } catch { /* the fallback font is also festive */ }
   try { photo = await Promise.race([makePhoto(), new Promise(r => setTimeout(() => r(null), 6000))]); } catch { /* no photo? straight to the drawing */ }
-  $('keys').hidden = coarse; if (coarse) $('keysT').hidden = false; load(0); show('title'); const b = $('playBtn'), more = save.open > 1; b.disabled = false; $('loadText').textContent = more ? 'Open the calendar' : 'Unleash Emmy'; b.focus({ preventScroll: true }); audio.play('silent'); lastT = performance.now(); requestAnimationFrame(frame);
+  $('keys').hidden = coarse; if (coarse) $('keysT').hidden = false; load(0); show('title'); const b = $('playBtn'), more = save.open > 1; b.disabled = false; $('loadText').textContent = more ? 'Open Tree Tour' : 'Unleash Emmy'; b.focus({ preventScroll: true }); audio.play('silent'); lastT = performance.now(); requestAnimationFrame(frame);
 })();

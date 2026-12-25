@@ -1,3 +1,5 @@
+import { Arena } from './roam.js';
+import { stage, encounter } from './mischief.js';
 // Pure game logic: no graphics in here, so it can run (and be tested) anywhere.
 // Emmy lives on the surface of the tree: `th` is her angle around it, `y` her height.
 export const TAU = Math.PI * 2;
@@ -159,7 +161,8 @@ export function build(def) {
 
 // ---------- the running game ----------
 export class Sim {
-  constructor(def) {
+  constructor(def, maximum = false) {
+    this.arena=new Arena(def); this.roaming=false; this.exploreTime=0;
     this.def = def; Object.assign(this, build(def));
     this.H = def.H; this.time = 0; this.ev = []; this.rnd = rng(def.seed + 99);
     this.score = 0; this.combo = 0; this.comboT = 0; this.bestCombo = 0; this.tries = 3; this.knocked = 0; this.falls = 0; this.idle = true;
@@ -169,7 +172,12 @@ export class Sim {
     this.mouse = null; this.mouseT = 5; this.mice = 0;
     this.threads = 0; this.balls = []; this.spat = this.hits = 0; this.star = { s: 0, x: 0, y: this.H + 2.7, z: 0, vx: 0, vy: 0, vz: 0, spin: 0 };
     this.cat = { state: 'play', th: 0, y: 0, vx: 0, vy: 0, r: this.R(0) + PHY.off, face: 1, pad: this.pads[0], jumps: 1, coy: 0, buf: 0, held: false, free: false, glide: PHY.glideT, gliding: false, safeY: 0, stun: 0, inv: 0, zoom: 0, swatT: 0, swatCd: 0, t: 0, flip: 0, last: null, hang: null, hangCd: 0, skip: null, skipT: 0, weave: 0, weaveT: -9 };
-    for (const o of this.orns) this.place(o);
+    this.maximum = maximum;
+    this.souvenir = false; this.damage = 0; this.collateral = 0; this.cascade = 0;
+    this.wave = 0; this.wobble = 0; this.shortcut = null; this.springs = [];
+    Object.assign(this.cat, { charge:0, reverse:0, glance:0 });
+    stage(this);
+    for (const o of this.orns) { this.place(o); o.homeTh=o.th; o.homeY=o.y; }
   }
   emit(t, o) { this.ev.push({ t, ...o }); }
   place(o) { const r = this.R(o.y) + PHY.off + 0.12; o.x = Math.sin(o.th) * r; o.z = Math.cos(o.th) * r; }
@@ -193,13 +201,28 @@ export class Sim {
   }
 
   step(dt, inp) {
+    if(this.roaming) this.exploreTime+=dt;
     this.time += dt; const c = this.cat; c.t += dt;
     this.movePads(dt);
-    if (c.state === 'play') { this.env(dt); this.play(dt, inp); if (c.state === 'play') { this.touch(inp, dt); this.trouble(dt); this.scurry(dt); } }
+    this.wave = Math.max(0,this.wave-dt);
+    this.wobble *= Math.exp(-dt*2.5);
+    c.glance = Math.max(0,c.glance-dt);
+    if (this.roaming) this.arena.step(this,dt,inp,PHY);
+    else if (c.state === 'play') { this.env(dt); encounter(this,dt); this.play(dt, inp); if (c.state === 'play') { this.touch(inp, dt); this.trouble(dt); this.scurry(dt); } }
     else if (c.state === 'tumble') this.tumble(dt);
     else if (c.state === 'star') this.pounce(dt);
     this.fly(dt); if (this.balls.length) this.shots(dt);
-    if (this.comboT > 0 && (this.comboT -= dt) <= 0) { if (this.combo > 2) this.emit('comboEnd', { n: this.combo }); this.combo = 0; }
+    if (this.comboT > 0 && (this.comboT -= dt) <= 0) { if (this.combo > 1) this.emit('comboEnd', { n: this.combo }); this.combo = 0; }
+  }
+
+  get canExplore() {
+    const c=this.cat;
+    return c.state==='play' && (this.roaming || (c.pad && c.y<7 && !this.shortcut));
+  }
+  explore() {
+    if(!this.canExplore) return;
+    if(this.roaming) this.arena.leave(this);
+    else this.arena.enter(this);
   }
 
   movePads(dt) {
@@ -215,7 +238,7 @@ export class Sim {
         p.t -= dt;
         if (!p.gone && p.t <= 0) { p.gone = true; p.t = 3.6; p.fy = p.y; p.fv = 0; this.emit('snap', { p }); }
         else if (p.gone) {
-          if (p.fy > 0) { p.fv -= 30 * dt; p.fy += p.fv * dt; if (p.fy <= 0) { p.fy = 0; this.emit('bigsmash', { th: p.th, r: this.R(p.y) + 0.6 }); this.gain(60, p.th, 1, 'bigsmash'); } }
+          if (p.fy > 0) { p.fv -= 30 * dt; p.fy += p.fv * dt; if (p.fy <= 0) { p.fy = 0; this.emit('bigsmash', { th: p.th, r: this.R(p.y) + PHY.off + p.y*.12 }); this.gain(60, p.th, 1, 'bigsmash'); } }
           if (p.t <= 0) { p.gone = false; p.t = 0; }
         }
       }
@@ -240,9 +263,27 @@ export class Sim {
     const c = this.cat, P = PHY, R = this.R(c.y);
     c.stun -= dt; c.inv -= dt; c.swatT -= dt; c.swatCd -= dt; c.hangCd -= dt; if (c.zoom > 0) c.zoom -= dt; if ((c.skipT -= dt) <= 0) c.skip = null;
     if (c.hang) return this.dangle(dt, inp);
+    if (c.pad && c.stun<=0 && inp.charge) c.charge=Math.min(1,c.charge+dt*1.55);
+    else if (c.charge) {
+      if (c.pad && c.stun<=0 && !inp.jumpP && !inp.downP) {
+        c.last=c.pad; c.pad=null; c.coy=c.buf=0;
+        c.vy=P.jump+5.5*c.charge; c.free=true; c.jumps=1; c.glide=P.glideT;
+        this.emit('charged',{power:c.charge});
+      }
+      c.charge=0;
+    }
+    if (this.shortcut) {
+      const a=this.shortcut;
+      a.t+=dt; c.th=a.th+a.dir*Math.sin(a.t*3)*2.6/this.R(c.y);
+      c.y=a.y+2.8*(1-Math.cos(a.t*3)); c.r=this.R(c.y)+P.off;
+      if (a.t>.51 || inp.jumpP || inp.downP) {
+        this.shortcut=null; c.vy=inp.downP?-2:11; c.vx=a.dir*4; c.free=true; c.jumps=1;
+      }
+      return;
+    }
     const ax = c.stun > 0 ? 0 : clamp(inp.x, -1, 1), on = !!c.pad;
     const ice = on && (c.pad.kind === 'ice' || (c.pad.kind === 'ground' && this.def.iceFloor));
-    const spd = P.run * (c.zoom > 0 ? 1.28 : 1);
+    const spd = P.run * (c.charge ? .12 : 1) * (c.zoom > 0 ? 1.28 : 1);
     const a = on ? (ax ? (ice ? P.iceAcc : P.acc) : (ice ? P.iceFric : P.fric)) : (ax ? P.airAcc : P.airFric);
     if (c.stun <= 0 || on) c.vx = toward(c.vx, ax * spd, a * dt);
     if (Math.abs(ax) > 0.15 && !inp.nudged) c.face = ax > 0 ? 1 : -1;
@@ -260,15 +301,19 @@ export class Sim {
       else if (!c.pad) { c.vy = Math.min(c.vy, -9); c.held = false; }
     }
     if (c.buf > 0 && c.stun <= 0) {
-      if (c.pad || c.coy > 0) { this.emit('jump', { p: c.pad }); c.vy = P.jump; c.pad = null; c.coy = 0; c.buf = 0; c.held = true; c.free = false; c.jumps = 1; c.glide = P.glideT; }
+      if (c.pad || c.coy > 0) { this.emit('jump', { p: c.pad }); c.last=c.pad; c.vy = P.jump; c.pad = null; c.coy = 0; c.buf = 0; c.held = true; c.free = false; c.jumps = 1; c.glide = P.glideT; }
       else if (c.jumps > 0) { c.jumps--; c.vy = P.jump2; c.buf = 0; c.held = true; c.free = false; c.flip = 1; c.glide = P.glideT; this.emit('jump2'); }
     }
     c.gliding = false;
     if (!c.pad) {
       const y0 = c.y;
-      if (c.vy > 0) c.vy -= (c.held || c.free ? P.gUp : P.gCut) * dt; else { c.free = false; c.vy -= P.gDown * dt; }
+      if (c.reverse>0) { c.reverse=Math.max(0,c.reverse-dt); c.vy=Math.min(15,c.vy+dt*25); }
+      else if (c.vy > 0) c.vy -= (c.held || c.free ? P.gUp : P.gCut) * dt; else { c.free = false; c.vy -= P.gDown * dt; }
       if (c.vy < -P.glideV && inp.jump && c.held && c.glide > 0 && c.stun <= 0) { c.vy = -P.glideV; c.glide -= dt; c.gliding = true; }
       c.vy = Math.max(c.vy, -P.term); c.y += c.vy * dt;
+      if (c.y>y0) for (const p of this.main) {
+        if ((p.kind==='nap'||p.kind==='track') && y0<p.y && c.y>=p.y) this.checkpoint(p);
+      }
       if (c.vy <= 0) {
         let hit = null, hy = 0, grab = null;
         for (const p of this.pads) {
@@ -309,8 +354,13 @@ export class Sim {
     if (p.kind === 'spring') { c.pad = null; c.vy = PHY.spring; c.free = true; c.y += 0.02; this.emit('spring', { p }); this.mainHit(p); return; }
     this.emit(climb > 0.12 ? 'scramble' : 'land', { p, v });
     if (p.kind === 'twig' && p.t <= 0) { p.t = this.def.crumble || 0.9; this.emit('creak', { p }); }
-    if ((p.kind === 'nap' || p.kind === 'track') && p.y > this.cp.y) { this.cp = p; this.cpTh = p.ring ? c.th : p.th; this.emit('nap', { p }); }
+    if (p.kind === 'nap' || p.kind === 'track') this.checkpoint(p);
     this.mainHit(p);
+  }
+  checkpoint(p) {
+    if (p.y<=this.cp.y) return;
+    this.cp=p; this.cpTh=p.ring?this.cat.th:p.th;
+    this.emit('nap',{p});
   }
   mainHit(p) { if (p.main) { const i = this.main.indexOf(p); if (i > this.prog) this.prog = i; } }
 
@@ -320,16 +370,29 @@ export class Sim {
     if (inp.swatP && c.swatCd <= 0 && c.stun <= 0) { c.swatT = 0.2; c.swatCd = 0.32; this.emit('swat'); }
     const sw = c.swatT > 0;
     for (const o of this.orns) {
-      if (o.s) continue;
+      if (o.s || o.carried) continue;
       const dy = o.y - cy; if (dy > 1.8 || dy < -1.5) continue;
       const dx = this.dx(o.th, o.y);
-      if (dx * dx + dy * dy < PHY.reach * PHY.reach) this.knock(o, c.vx * 0.6 + Math.sign(dx || c.face) * 1.5, 2.4 + Math.max(0, c.vy) * 0.3, 1);
-      else if (sw && dx * c.face > -0.5 && dx * c.face < 2.2 && dy > -1.2 && dy < 1.6) this.knock(o, c.face * (6 + this.rnd() * 3), 4 + this.rnd() * 2, 2);
+      if (sw && o.type==='cane' && !this.shortcut && Math.abs(dx)<2.2 && Math.abs(dy)<1.6) {
+        this.shortcut={th:c.th,y:c.y,t:0,dir:c.face};
+        c.pad=c.hang=null; c.vy=c.vx=c.coy=0;
+        this.knock(o,c.face*8,6,2); this.emit('swing'); continue;
+      }
+      if (sw && dx*c.face>-.5 && dx*c.face<2.2 && dy>-1.2 && dy<1.6) this.knock(o,c.face*7,5,2);
+      else if (dx * dx + dy * dy < PHY.reach * PHY.reach) this.knock(o, c.vx * 0.6 + Math.sign(dx || c.face) * 1.5, 2.4 + Math.max(0, c.vy) * 0.3, 1);
+
     }
+    for (const spring of this.springs) {
+      spring.t-=dt;
+      if (spring.t>0 && Math.abs(this.dx(spring.th))<1.35 && Math.abs(c.y-spring.y)<1.1) {
+        spring.t=0; this.boost(PHY.spring); this.emit('iceboost');
+      }
+    }
+    this.springs=this.springs.filter(v=>v.t>0);
     for (const w of this.wreaths) {
       if (w.t > 0) { w.t -= dt; continue; }
       const dx = this.dx(w.th, w.y), dy = w.y - cy;
-      if (dx * dx + dy * dy < 2.1) { w.t = 1.6; c.hang = null; c.vy = PHY.wreath; c.free = true; c.jumps = 1; c.pad = null; c.glide = PHY.glideT; this.emit('wreath', { th: w.th, y: w.y }); this.gain(40, w.th, w.y, 'wreath'); }
+      if (dx * dx + dy * dy < 2.1) { w.t = 1.6; c.hang = null; c.reverse=this.def.flip ? .31 : 0; c.vy = this.def.flip ? 6 : PHY.wreath; c.free = true; c.jumps = 1; c.pad = null; c.glide = PHY.glideT; this.emit('wreath', { th: w.th, y: w.y }); this.gain(40, w.th, w.y, 'wreath'); }
     }
     if (c.pad && c.pad.kind === 'track') for (const p of this.pads) if (p.kind === 'train' && Math.abs(p.y - 1 - c.y) < 0.1 && Math.abs(this.dx(p.th, p.y)) < p.w + 0.2) { c.vy = 10.5; c.free = true; c.pad = null; this.emit('choo'); this.gain(25, c.th, c.y + 1, 'choo'); }
     if (this.dot) {
@@ -347,12 +410,40 @@ export class Sim {
     this.score += pts; this.emit('score', { pts, m, th, y, why, type, combo: this.combo });
     if (this.combo === 12 && this.cat.zoom <= 0) { this.cat.zoom = 5; this.emit('zoom', {}); }
   }
-  knock(o, vt, vy, chain) {
+  boost(speed) {
+    Object.assign(this.cat,{pad:null,hang:null,vy:speed,jumps:1,free:true,glide:PHY.glideT});
+    this.shortcut=null;
+  }
+  blast(th,y,radius,limit) {
+    this.wave=1.8;
+    this.emit('wave',{th,y,radius});
+    for (const q of this.orns) {
+      if (!limit || q.s || q.carried || ['pickle','catnip','special'].includes(q.type)) continue;
+      const dx=wrap(q.th-th)*this.R(q.y);
+      if (Math.hypot(dx,q.y-y)>radius) continue;
+      this.knock(q, Math.sign(dx)*2, 2, 1, true); limit--;
+    }
+  }
+  knock(o, vt, vy, chain, cascade=false) {
+    if (o.s || o.carried) return;
+    if (this.maximum) { vy*=1.45; vt*=1.35; }
+    if (cascade) this.cascade++;
+    this.wobble=Math.min(1,this.wobble+.26);
+    if (o.type==='special') {
+      if (!this.souvenir) this.emit('souvenir');
+      this.souvenir=true;
+    }
     const s = Math.sin(o.th), k = Math.cos(o.th), out = 2.2 + this.rnd() * 2.4;
-    o.s = 1; o.t = 0; o.vx = k * vt + s * out; o.vz = -s * vt + k * out; o.vy = vy; o.spin = (this.rnd() - 0.5) * 16; o.chain = chain;
-    this.knocked++; this.emit('knock', { type: o.type, x: o.x, y: o.y, z: o.z, o });
-    this.gain(POINTS[o.type], o.th, o.y, 'orn', o.type);
+    o.s = 1; o.t = 0; o.vx = k * vt + s * out; o.vz = -s * vt + k * out; o.vy = vy; o.spin = (this.rnd() - 0.5) * 16; o.chain = this.maximum && !cascade || o.type==='gold' ? 6 : chain;
+    if (!o.repaired) this.knocked++; this.damage+=37.5; this.emit('knock', { type: o.type, x: o.x, y: o.y, z: o.z, o });
+    this.gain(o.repaired ? 125 : POINTS[o.type], o.th, o.y, 'orn', o.type);
     const c = this.cat;
+    if (o.type==='bell' && !cascade && chain>=2) this.blast(o.th,o.y,this.maximum?7:4.4,8);
+    if (o.type==='flake' && !cascade && chain>=2) {
+      this.springs.push({th:o.th,y:o.y-.6,t:9});
+      this.emit('thaw',{o});
+    }
+    if (o.type==='gold' || this.combo%8===0) this.cat.glance=.85;
     if (o.type === 'pickle') { this.pickle = true; c.hang = null; c.vy = 19; c.free = true; c.pad = null; c.jumps = 1; c.inv = 1.5; this.emit('pickle'); }
     if (o.type === 'catnip') { c.zoom = 6; this.emit('zoom', { nip: true }); }
   }
@@ -363,19 +454,24 @@ export class Sim {
       o.t += dt; o.vy -= 24 * dt; o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt;
       if (o.chain > 0 && o.vy < 0) {
         const th = Math.atan2(o.x, o.z), r = Math.hypot(o.x, o.z);
-        for (const q of this.orns) if (!q.s && Math.abs(q.y - o.y) < 0.55 && r - this.R(o.y) < 2.2 && Math.abs(wrap(q.th - th)) * r < 0.85 && q.type !== 'pickle' && q.type !== 'catnip') { o.chain--; this.knock(q, (this.rnd() - 0.5) * 3, 1, 1); break; }
+        for (const q of this.orns) if (!q.s && !q.carried && Math.abs(q.y - o.y) < 0.72 && (o.type==='gold'||this.maximum || r - this.R(o.y) < 2.8) && Math.abs(wrap(q.th - th)) * this.R(q.y) < (o.type==='gold'||this.maximum?2.7:.98) && q.type !== 'pickle' && q.type !== 'catnip') { o.chain--; this.knock(q, (this.rnd() - 0.5) * 3, 1, 0,true); break; }
       }
       if (o.y < 0.25) { o.y = 0.25; o.s = 2; this.emit('smash', { type: o.type, x: o.x, z: o.z, o }); }
     }
     const st = this.star;
-    if (st.s === 1) { st.vy -= 9 * dt; st.x += st.vx * dt; st.y += st.vy * dt; st.z += st.vz * dt; if (st.y < 0.6) { st.y = 0.6; st.s = 2; this.emit('starcrash', { x: st.x, z: st.z }); } }
+    if (st.s === 1) { st.vy -= 9 * dt; st.x += st.vx * dt; st.y += st.vy * dt; st.z += st.vz * dt; if (st.y < 0.6) { st.y = 0.6; st.s = 2; this.damage+=1200; this.emit('starcrash', { x: st.x, z: st.z }); } }
   }
 
   // ---------- hairballs
   spit(x, y, z, dx, dy, dz) { const v = 32; this.spat++; this.balls.push({ x, y, z, vx: dx * v, vy: dy * v, vz: dz * v, t: 0 }); if (this.balls.length > 14) this.balls.shift(); }
-  lobAt(l) { const k = l.t / l.d, q = clamp((k - 0.35) / 0.65, 0, 1), e = 1 - q, r = this.R(clamp(l.y, 0, this.H)) + PHY.off + e * 11, a = l.th + l.side * e * 1.1; return [Math.sin(a) * r, l.y - e * 5 + Math.sin(q * Math.PI) * 3.2, Math.cos(a) * r, q]; }
+  // Rendering and hairball collisions follow the same arc from the thrower's hand.
+  lobAt(l) {
+    const q=clamp((l.t/l.d-.35)/.65,0,1), r=this.R(clamp(l.y,0,this.H))+PHY.off;
+    const a=lerp(l.startTh,l.th,q), d=lerp(l.startR,r,q);
+    return [Math.sin(a)*d,lerp(l.startY,l.y,q)+Math.sin(q*Math.PI)*3.2,Math.cos(a)*d,q];
+  }
   *marks() { // everything worth coughing at: x, y, z, radius, kind, thing, and which way it is going
-    for (const o of this.orns) if (!o.s) yield [o.x, o.y, o.z, 0.55, 'orn', o];
+    for (const o of this.orns) if (!o.s && !o.carried) yield [o.x, o.y, o.z, 0.55, 'orn', o];
     for (const h of this.haz) if (!h.dead) { const r = this.R(clamp(h.y, 0, this.H)) + PHY.off, s = Math.sin(h.th), c = Math.cos(h.th), v = h.kind === 'bird' ? h.spd * 7 : 0; yield [s * r, h.y + (h.kind === 'nut' ? 0.95 : h.kind === 'icicle' ? 0.1 : 0.1), c * r, h.kind === 'nut' ? 0.85 : 0.7, h.kind, h, c * v, -s * v]; }
     if (this.mouse && this.mouse.out > 0.5) { const m = this.mouse, r = this.R(m.y) + PHY.off; yield [Math.sin(m.th) * r, m.y + 0.25, Math.cos(m.th) * r, 0.6, 'mouse', m]; }
     if (this.lob) { const [x, y, z, q] = this.lobAt(this.lob); if (q > 0) yield [x, y, z, 1.1, 'lob', this.lob]; }
@@ -399,7 +495,7 @@ export class Sim {
     const far = b.t * 32, th = Math.atan2(x, z); this.hits++; this.emit('hit', { kind, x, y, z });
     if (kind === 'orn') { this.knock(it, clamp(b.vx * Math.cos(th) - b.vz * Math.sin(th), -9, 9) * 0.7, 3 + Math.max(0, b.vy) * 0.12, 2); if (far > 9) this.gain(25, th, y + 0.5, 'long'); }
     else if (kind === 'bird') { it.dead = 1; it.vy = 4; this.emit('birdhit', { th: it.th, y: it.y }); this.gain(80, it.th, it.y, 'bird'); }
-    else if (kind === 'nut') { const gulp = it.open > 0.3; it.dead = 1; it.vy = 7; this.emit('nuthit', { th: it.th, y: it.y, gulp }); this.gain(gulp ? 220 : 120, it.th, it.y + 1, gulp ? 'gulp' : 'nut'); }
+    else if (kind === 'nut') { const gulp = it.open > 0.3; if (gulp) this.blast(it.th,it.y+1,5,10); it.dead = 1; it.vy = 7; this.emit('nuthit', { th: it.th, y: it.y, gulp }); this.gain(gulp ? 220 : 120, it.th, it.y + 1, gulp ? 'gulp' : 'nut'); }
     else if (kind === 'icicle') { it.dead = 1; this.emit('icebreak', { th: it.th, y: it.y }); this.gain(40, it.th, it.y, 'ice'); }
     else if (kind === 'mouse') { this.mice++; this.mouse = null; this.mouseT = 9 + this.rnd() * 7; this.emit('caught', { th: it.th, y: it.y }); this.gain(200, it.th, it.y + 0.6, 'mouse'); }
     else if (kind === 'lob') { const L = this.def.haz.lob; this.lob = null; this.lobT = L.every * (0.9 + this.rnd() * 0.5); this.gain(150, th, y, 'shot'); }
@@ -415,7 +511,7 @@ export class Sim {
 
   hurt(dir, why) {
     const c = this.cat; if (c.inv > 0 || c.state !== 'play') return false;
-    c.hang = null; c.inv = 1.4; c.stun = 0.34; c.vx = dir * 6.5; c.vy = 6.5; c.pad = null; c.coy = 0; c.free = true; this.combo = 0; this.comboT = 0; this.emit('hurt', { why }); return true;
+    this.shortcut=null; c.reverse=0; c.hang = null; c.inv = 1.4; c.stun = 0.34; c.vx = dir * 6.5; c.vy = 6.5; c.pad = null; c.coy = 0; c.free = true; this.combo = 0; this.comboT = 0; this.emit('hurt', { why }); return true;
   }
   trouble(dt) {
     const c = this.cat, cy = c.y + 0.5, sw = c.swatT > 0;
@@ -446,7 +542,12 @@ export class Sim {
       if (this.lob) {
         const l = this.lob; l.t += dt;
         if (l.t >= l.d) { this.lob = null; this.lobT = L.every * (0.8 + this.rnd() * 0.5); const dx = this.dx(l.th, l.y), dy = l.y - cy; this.emit('splat', { th: l.th, y: l.y, skin: L.skin }); if (dx * dx + dy * dy < 1.25) this.hurt(Math.sign(-dx) || 1, L.skin); }
-      } else if (c.y > (L.from || 4) && (this.lobT -= dt) <= 0) { this.lob = { th: c.th + c.vx * 0.45 / this.R(c.y), y: cy + 0.1, t: 0, d: 1.25, side: this.rnd() < 0.5 ? -1 : 1 }; this.emit('aim', { skin: L.skin }); }
+      } else if (c.y > (L.from || 4) && (this.lobT -= dt) <= 0) {
+        const p=this.pursuer, th=c.th+c.vx*.45/this.R(c.y);
+        this.lob={ th,y:cy+.1,t:0,d:1.25,startTh:th+wrap(p.th-th),
+          startY:p.y+(this.def.id==='northpole'?3.6:5), startR:this.R(p.y)+4 };
+        this.emit('aim',{skin:L.skin});
+      }
     }
   }
 
@@ -485,10 +586,12 @@ export class Sim {
       if (this.tries <= 0) { c.state = 'over'; this.emit('over'); return; }
       for (const p of this.pads) if (p.kind === 'twig') { p.gone = false; p.t = 0; }
       Object.assign(c, { state: 'play', th: this.cpTh, y: this.cp.y, vx: 0, vy: 0, pad: this.cp, jumps: 1, stun: 0.15, inv: 2.2, safeY: this.cp.y, r: this.R(this.cp.y) + PHY.off, zoom: 0, t: 0, buf: 0 });
+      this.shortcut=null; this.prog=this.main.indexOf(this.cp);
+      Object.assign(c,{charge:0,reverse:0,last:null,skip:null,coy:0});
       this.emit('respawn');
     }
   }
-  goStar() { const c = this.cat; c.state = 'star'; c.t = 0; c.y0 = c.y; c.r0 = c.r; c.gliding = false; c.flip = 0; this.lob = null; this.wind = 0; this.emit('pounce'); }
+  goStar() { const c = this.cat; this.shortcut=null; c.state = 'star'; c.t = 0; c.y0 = c.y; c.r0 = c.r; c.gliding = false; c.flip = 0; this.lob = null; this.wind = 0; this.emit('pounce'); }
   pounce(dt) {
     const c = this.cat, k = clamp(c.t / 0.55, 0, 1);
     c.r = lerp(c.r0, 0.02, k); c.y = lerp(c.y0, this.H + 2.0, k) + Math.sin(k * Math.PI) * 1.1;
@@ -496,6 +599,35 @@ export class Sim {
     if (this.star.s === 2 && !c.won) { c.won = true; c.wt = c.t; }
     if (c.won && c.t > c.wt + 1.6 && c.state === 'star') { c.state = 'win'; this.emit('win'); }
   }
-  get next() { let i = this.prog + 1; const m = this.main; while (i < m.length - 1 && m[i].y < this.cat.safeY - 0.4) i++; return m[Math.min(i, m.length - 1)]; } // where the gold paw points: never back down
+  // Navigation is local. A high-water mark is useful for scoring, never for recovery.
+  get next() {
+    const c=this.cat, base=c.hang?.p||c.pad;
+    const y=base?.y ?? (c.vy<0 ? Math.min(c.y,c.safeY) : c.safeY);
+    const candidates=this.main.filter(p=>p.y>y+.38 && !p.gone);
+    const target=candidates[0] || this.crown;
+    if (target.ring || Math.abs(this.dx(target.th,target.y))<=target.w+5.2) return target;
+    const near=this.pads.filter(p=>!p.ring && !p.gone && p!==base && p.y>y+.35 &&
+      p.y<=y+3.8 && Math.abs(this.dx(p.th,p.y))<=p.w+4.7);
+    return near.sort((a,b)=>Math.abs(this.dx(a.th))-Math.abs(this.dx(b.th)))[0] || target;
+  }
+  // Predict the descending crossing of a branch, without mutating the simulation.
+  landing() {
+    const c=this.cat;
+    if (this.roaming || c.pad || c.hang || this.shortcut || c.state!=='play') return null;
+    let y=c.y, th=c.th, vy=c.vy, glide=c.glide;
+    for(let n=1;n<=48;n++){
+      const old=y;
+      vy=Math.max(-PHY.term,vy-(vy>0?PHY.gUp:PHY.gDown)/30);
+      if(c.held && glide>0 && vy < -PHY.glideV) { vy=-PHY.glideV; glide-=1/30; }
+      y+=vy/30; th+=(c.vx+this.wind)/this.R(y)/30;
+      if(vy>=0) continue;
+      for(const p of this.pads){
+        if(p.gone||p===c.skip||Math.abs(p.y-y)>1.3) continue;
+        const py=this.top(p,th);
+        if(py<=old+.05 && py>=y && (p.ring||Math.abs(wrap(th-p.th))*this.R(p.y)<=p.w+.28)) return {th,y:py};
+      }
+    }
+    return null;
+  }
   get percent() { return Math.round(this.knocked / this.orns.length * 100); }
 }
