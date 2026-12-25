@@ -2,7 +2,7 @@ import { makeSpectacle } from './spectacle.js';
 import { stories } from './mischief.js';
 import { album, result, completed, postcard } from './collection.js';
 // Emmy Loves Christmas!: loop, camera, input, menus. The shooter parts live in pov.js.
-import { T, clock, px, roomMap, dispose, rgb, see } from './gfx.js';
+import { T, clock, px, roomMap, dispose, rgb, see, feetAt } from './gfx.js';
 import { Sim, PHY, TYPES, clamp, lerp, wrap, TAU } from './sim.js';
 import { LEVELS, COMBOS, FALLS, TIPS } from './levels.js';
 import { makeEmmy } from './emmy.js';
@@ -13,6 +13,9 @@ import { audio } from './audio.js';
 import { ICONS } from './icons.js';
 import { makePov } from './pov.js';
 import { makePhoto } from './photo.js';
+import { makeNap } from './nap.js';
+import { Practice, DRILLS, feet, FEET } from './gym.js';
+import { makeGym } from './gymroom.js';
 
 const $ = id => document.getElementById(id), pick = a => a[Math.floor(Math.random() * a.length)], fmt = n => Math.round(n).toLocaleString('en-US');
 const icon = n => `<svg viewBox="0 0 24 24"><use href="#i-${n}"/></svg>`;
@@ -40,6 +43,7 @@ const pov = makePov({ canvas, $, audio, world, touchy: () => touchy });
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 let spectacle, elapsed=0, reportData=null, photoAngle=0, photoPose=0, pine=false, grabFrame=false;
 let box = null, mode = 'title', level = 0, def = LEVELS[0], sim, tree, place, emmy, fx, snow, T0 = 0, acc = 0, slow = 1, slowT = 0, shake = 0, sagNow = 0, panic = 0, modeT = 0, looks = 0, photo = null, after = null, settle = 1, nag = 0, chat = 12;
+let kind = '', coach = null, gymRoom = null, nap = null, awake = null; // kind: '' is the tree, 'gym' jumping practice, 'nap' nap time
 const cam = { th: 0, y: 4, d: 11, lead: 0, px: 0, py: 0, pz: 0 }, prev = { th: 0, y: 0, r: 7 };
 const V = new T.Vector3(), W = new T.Vector3(), Q = new T.Quaternion(), AX = new T.Vector3();
 
@@ -58,14 +62,17 @@ function captureRoom() {
   world.visible=true;
 }
 
-function load(i) {
+function load(i, what = '') {
   if (tree) { world.remove(tree.group, emmy.root, fx.object); scene.remove(place.group, snow); dispose(tree.group); dispose(place.group); emmy.dispose(); snow.geometry.dispose(); snow.material.dispose(); fx.object.geometry.dispose(); }
-  level = i; def = LEVELS[i]; const L = def.pal; sim = new Sim(def, !!save.maximum && completed(save).length===10);
+  kind = what; document.body.dataset.kind = kind; nap = coach = gymRoom = null; $('veil').hidden = kind !== 'nap'; audio.tempo(kind === 'nap' ? 0.82 : kind === 'gym' ? 1.08 : 1);
+  level = i; def = kind === 'gym' ? { ...LEVELS[i], gym: true } : LEVELS[i]; const L = def.pal; sim = new Sim(def, !!save.maximum && completed(save).length===10);
   elapsed=0; blackout=0; slow=1; slowT=0; shake=0; cam.spin=0; cutT=9; behind=false; sayT=sayQ=0; $('say').classList.remove('on');
   hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2]; key.color.set(L.key[0]); key.intensity = L.key[1]; scene.fog = new T.Fog(L.fog[0], L.fog[1], L.fog[2]); scene.background = new T.Color(L.sky[1]);
   tree = makeTree(sim, def, lowEnd); world.add(tree.group); place = makeScene(def,sim.arena); scene.add(place.group);
+  if (kind === 'gym') { sim.arena.enter(sim); coach = new Practice(sim.arena, save.gym); save.gym = coach.best; gymRoom = makeGym(place.group, sim, coach); }
+  if (kind === 'nap') nap = makeNap({ room: place.group, hemi, key, audio, veil: $('veil'), caption: $('napText') });
   captureRoom();
-  spectacle=makeSpectacle(sim,tree,place,lowEnd); emmy = makeEmmy(save.gear||def.gear); world.add(emmy.root); fx = makeFx(world);
+  spectacle=makeSpectacle(sim,tree,place,lowEnd); emmy = makeEmmy(kind === 'gym' ? (coach.complete ? 'champ' : 'gym') : nap ? null : save.gear||def.gear); world.add(emmy.root); fx = makeFx(world);
   pov.fresh(sim); clearKeys(); snow = makeSnow(Math.round((lowEnd ? 420 : coarse ? 650 : 1000) * (def.snow || 0.001)) || 1); snow.visible = def.snow > 0.05; scene.add(snow);
   box = null; document.querySelectorAll('#pops b').forEach(b => b.getAnimations().forEach(a => a.cancel()));
   world.quaternion.identity(); cam.th = sim.cat.th; cam.y = 0; cam.lead = 0; panic = 0; acc = 0; Object.assign(prev, { th: sim.cat.th, y: sim.cat.y, r: sim.cat.r }); renderer.compile(scene, camera);
@@ -76,6 +83,12 @@ const show = id => { for (const s of document.querySelectorAll('.screen')) s.cla
 function go(m) { mode = m; modeT = 0; }
 function toTitle() { load(0); go('title'); show('title'); audio.play('silent'); audio.duck(1); }
 function toMap() { $('iris').className = ''; world.quaternion.identity(); elapsed=0; go('map'); show('map'); doors(); audio.play('silent'); audio.duck(1); }
+function practice() { load(0, 'gym'); audio.play('jingle'); begin(); }
+function snooze() { load(0, 'nap'); go('nap'); show('nap'); audio.play('silent'); audio.duck(0.55); $('napSound').textContent = $('mute').textContent; stir(); keepAwake(true); }
+// A phone left on the sofa table should not switch itself off in the middle of a nap.
+async function keepAwake(on) { try { if (!on) { const w = awake; awake = null; await w?.release(); } else if (!awake) { awake = await navigator.wakeLock?.request('screen') ?? null; if (mode !== 'nap') keepAwake(false); else awake?.addEventListener('release', () => { awake = null; }); } } catch { awake = null; } }
+let stirT = 0; const stir = () => { stirT = 4.5; $('nap').classList.remove('quiet'); }; // the buttons come back when somebody moves
+function wake() { keepAwake(false); toTitle(); mew(2); looks = 1.2; }
 const pawsOf = b => (b ? 1 + (b.pct >= 50 ? 1 : 0) + (b.pickle ? 1 : 0) : 0);
 function doors() {
   const cs = ['#1b5a43', '#2f5f8f', '#c98a1e', '#6f2f6a', '#1b5a43', '#c98a1e', '#2f5f8f', '#1b5a43', '#6f2f6a', '#2f5f8f'];
@@ -89,7 +102,7 @@ function brief(i) { show('none'); $('iris').className = ''; load(i); go('card');
   $('souvenirTip').textContent=(sim.maximum?'Maximum Mayhem • ':'')+(save.items[def.id]?'Collected ':'Find the ')+def.item;
   $('exploreBtn').textContent=sim.arena.ice?'Skate':'Explore';
   $('goBtn').textContent=sim.maximum?'Cause mayhem':'Climb it'; $('cardIcon').innerHTML = ICONS[def.id]; show('card'); audio.play(def.song); audio.duck(0.75); $('goBtn').focus({ preventScroll: true }); }
-function begin() { pov.lock(); swoopQ.copy(camera.quaternion); sim.idle = false; audio.start(); mew(1); audio.duck(1); go('swoop'); show(null); hud(true); say(sim.roaming?'Find three golden fish!':`${def.name}. Up you go.`, 1); swoop0.copy(camera.position); }
+function begin() { pov.lock(); swoopQ.copy(camera.quaternion); sim.idle = false; audio.start(); mew(1); audio.duck(1); go('swoop'); show(null); hud(true); say(coach ? (coach.complete ? 'Coach Vac: “The champ is back.”' : 'Coach Vac: “Stretch first. Good. Now jump.”') : sim.roaming?'Find three golden fish!':`${def.name}. Up you go.`, 1); swoop0.copy(camera.position); }
 const swoop0 = new T.Vector3(), swoopQ = new T.Quaternion();
 function toggleExplore() {
   if(!sim.canExplore) return;
@@ -103,8 +116,10 @@ function toggleExplore() {
   }
 }
 function retry() { const roaming=sim.roaming; pov.lock(); swoopQ.copy(camera.quaternion); $('iris').className = ''; load(level); if(roaming && mode==='pause') toggleExplore(); sim.idle = false; go('swoop'); show(null); hud(true); swoop0.copy(camera.position); audio.play(def.song); audio.duck(1); audio.tempo(1); }
-function pause() { if (mode !== 'play' && mode !== 'swoop') return; if(sim.cat.state==='star') return; go('pause'); pov.free(); show('pause'); $('resume').textContent=sim.roaming?(sim.arena.ice?'Keep skating':'Keep exploring'):'Keep climbing';
-  $('pauseTip').textContent=sim.roaming?'Collect three golden fish. Jump toward the trunk or use Back to tree to climb.':pick(TIPS); audio.duck(0.3); clearKeys(); $('resume').focus({ preventScroll: true }); }
+function pause() { if (mode !== 'play' && mode !== 'swoop') return; if(sim.cat.state==='star') return; go('pause'); pov.free(); show('pause'); $('restart').textContent = coach ? 'Back to the mat' : 'Start this tree again'; $('quit').textContent = coach ? 'Back to the title' : 'Back to Tree Tour'; $('help').hidden = !!coach;
+  $('resume').textContent=coach?'Keep practicing':sim.roaming?(sim.arena.ice?'Keep skating':'Keep exploring'):'Keep climbing';
+  $('pauseTip').textContent=coach?practiceTip():sim.roaming?'Collect three golden fish. Jump toward the trunk or use Back to tree to climb.':pick(TIPS); audio.duck(0.3); clearKeys(); $('resume').focus({ preventScroll: true }); }
+const practiceTip = () => (touchy ? 'Tap Jump twice, then hold it to glide. Hold Pounce and let go for the biggest jump.' : 'Press Space twice, then hold it to glide. Hold V and let go for the biggest jump. R takes you back to your last jump.');
 function resume() { pov.lock(); go('play'); show(null); audio.duck(1); canvas.focus?.(); }
 function finish(won) {
   pov.free();
@@ -123,7 +138,9 @@ function finish(won) {
 const click = (id, fn) => { $(id).onclick = () => { audio.start(); audio.fx('click'); fn(); }; };
 click('exploreBtn',()=>{toggleExplore();begin();});
 $('roamBtn').onclick=()=>{if(mode==='play') toggleExplore();};
-click('playBtn', () => { const on = () => { if (save.open > 1 || Object.keys(save.best).length) toMap(); else brief(0); }; if (!photo) on(); else if (photo.t < 0) morph(on); else { after = on; photo.t = photo.len; } }); click('mapBack', toTitle); click('goBtn', begin); click('pauseBtn', pause); click('resume', resume); click('restart', retry); click('quit', toMap); click('rAgain', retry); click('rMap', toMap); click('endMap', toMap);
+const leave = on => { if (!photo) on(); else if (photo.t < 0) morph(on); else { after = on; photo.t = photo.len; } }; // the photograph wakes up first
+click('playBtn', () => leave(() => { if (save.open > 1 || Object.keys(save.best).length) toMap(); else brief(0); })); click('gymBtn', () => leave(practice)); click('napBtn', () => leave(snooze));
+click('napWake', wake); click('napNext', () => { stir(); nap.skip(); }); click('napSound', () => { stir(); $('mute').click(); $('napSound').textContent = $('mute').textContent; }); click('mapBack', toTitle); click('goBtn', begin); click('pauseBtn', pause); click('resume', resume); click('restart', () => { if (!coach) return retry(); coach.row = 0; sim.arena.mark = null; sim.arena.enter(sim); pov.face(sim); resume(); }); click('quit', () => (coach ? toTitle() : toMap())); click('rAgain', retry); click('rMap', toMap); click('endMap', toMap);
 click('rNext', () => { if (!$('rNext').dataset.w) return retry(); if (level===LEVELS.length-1 && completed(save).length<10) return toMap(); if (level === LEVELS.length - 1) { go('end'); box = makeBox(); box.position.set(0, sim.cat.y, 0); box.rotation.y = Math.atan2(camera.position.x, camera.position.z) - 0.32; tree.group.add(box); fx.burst(0, sim.cat.y + 1, 0, 70, { s: 8, up: 9, size: 0.34, t: 1.8, g: 7, cols: GLIT }); const all = Object.values(save.best); $('endScore').textContent = `Final damage: ${fmt(all.reduce((a, b) => a + b.score, 0))} points and ${all.reduce((a, b) => a + pawsOf(b), 0)} of 30 paws.`; show('end'); audio.play('wish'); audio.fx('win'); } else brief(level + 1); });
 click('mute', () => { save.mute = !save.mute; audio.mute(save.mute); keep(); label(); }); const label = () => { $('mute').textContent = `Sound: ${save.mute ? 'off' : 'on'}`; }; label();
 
@@ -153,7 +170,17 @@ const photo_len = 2.7;
 const last = {}; const set = (id, k, v) => { if (last[id + k] !== v) { last[id + k] = v; if (k === 't') $(id).textContent = v; else $(id).style[k] = v; } };
 const badges = () => ['Star','50%','Pickle'].map((txt,i)=>'<span class="badge">'+icon(i===2?'pickle':'paw')+txt+'</span>').join('');
 let shown = 0;
+function gymHud(reset) {
+  if (reset) { $('gym').hidden = !coach; $('combo').classList.remove('on'); } if (!coach) return;
+  const b = coach.best, d = coach.drill, [h, f, r] = $('records').querySelectorAll('dd'), D = $('drill').children, put = (e, v) => { if (e.textContent !== v) e.textContent = v; };
+  put(h, feet(b.high)); put(f, feet(b.far)); put(r, coach.row > 1 && coach.row < b.row ? `${coach.row} (best ${b.row})` : String(b.row));
+  put(D[0], d ? `Drill ${b.done.length + 1} of ${DRILLS.length}` : 'All drills done'); put(D[1], d ? d.text : 'Gold sweatband earned. Now beat your own records.'); put(D[2], d ? d.tip[touchy ? d.tip.length - 1 : 0] : '');
+  const a = sim.arena, c = sim.cat, l = a.from;
+  set('hint', 't', c.charge ? 'Pounce ' + Math.round(c.charge * 100) + '% • Release!' : l?.jumped ? feet(Math.hypot(a.x - l.x, a.z - l.z)) : a.mark && c.pad === a.floor && fellT > 0 ? (touchy ? 'Again puts you back' : 'R puts you back') + ' where you jumped' : '');
+}
+let fellT = 0;
 function hud(reset) {
+  if (reset || coach) gymHud(reset); if (coach) return;
   if (reset) { $('paws').innerHTML=badges(); shown = 0; $('combo').classList.remove('on'); $('tries').innerHTML = [0, 1, 2].map(() => icon('cat')).join(''); }
   [...$('tries').children].forEach((s, i) => s.classList.toggle('off', i >= sim.tries)); shown = shown < sim.score ? Math.min(sim.score, shown + Math.max(3, (sim.score - shown) * 0.16)) : sim.score; set('score', 't', fmt(shown)); set('countText', 't', sim.percent + '%'); set('countFill', 'width', sim.percent + '%');
   const c=sim.cat, zoom=c.zoom>0;
@@ -185,6 +212,7 @@ function hud(reset) {
 let ammoWas = '';
 function sights(on) {
   const live = on && mode === 'play' && sim.cat.state === 'play'; $('sight').hidden = !live; if (!on) return;
+  if (coach) { const p = live && coach.target; if (p) arrow('guide', p.x, p.y + 1.2, p.z); else arrow('guide'); arrow('threat'); return; }
   const a = $('aim'), h = pov.hot; a.className = h ? 'hot' : ''; a.style.transform = `translate(${(pov.look.ax * 0.5 + 0.5) * innerWidth}px, ${(0.5 - pov.look.ay * 0.5) * innerHeight}px)`; const k = pov.ammo + (pov.licking ? 'l' : ''); if (k !== ammoWas) { ammoWas = k; [...$('ammo').querySelectorAll('i')].forEach((e, i) => e.classList.toggle('off', i >= pov.ammo)); $('ammo').classList.toggle('lick', pov.licking); }
   const s = sim, c = s.cat, n = s.next, top = c.pad === s.crown; if (!live || sim.roaming) { arrow('guide'); arrow('threat'); return; }
   const r = s.R(clamp(n.y, 0, s.H)) + 0.8, th = n.ring ? c.th + Math.sign(c.vx || 1) * 0.1 : n.th; if (top) arrow('guide', 0, s.H + 2.7, 0); else arrow('guide', Math.sin(th) * r, n.y + 0.9, Math.cos(th) * r);
@@ -200,7 +228,7 @@ let sayT = 0, sayQ = 0; const said = new Set();
 function say(t, force) { if (!force && (sayT > 0 || sayQ > 0)) return; $('say').textContent = t; $('say').classList.add('on'); sayT = 2.6 + t.length * 0.022; sayQ = sayT + (force ? 1.5 : 4.5); }
 function heckle() { let q = def.says.filter(x => !said.has(x)); if (!q.length) { said.clear(); q = def.says; } const t = pick(q); if (sayT <= 0 && sayQ <= 0) { said.add(t); say(t); } }
 const pops = Array.from({ length: 16 }, () => { const b = document.createElement('b'); $('pops').append(b); return { b, t: 0 }; }); let popI = 0;
-function pop(text, th, y, r, { c = '#fff6ea', s = 1 } = {}) { V.set(Math.sin(th) * r, y, Math.cos(th) * r).applyMatrix4(world.matrixWorld).project(camera); const p = pops[popI = (popI + 1) % pops.length]; let X = (V.x * 0.5 + 0.5) * innerWidth, Y = (-V.y * 0.5 + 0.5) * innerHeight; if (V.z > 1) return; if (fp() && Math.hypot(X - innerWidth / 2, Y - innerHeight / 2) < innerHeight * 0.17) { X += (popI % 2 ? 1 : -1) * Math.min(innerWidth * 0.24, 190); Y += innerHeight * 0.1; } /* keep the crosshair clear */ p.b.textContent = text; p.b.style.color = c; p.b.getAnimations().forEach(a => a.cancel()); const at = (dy, k) => `translate(${clamp(X, 40, innerWidth - 90)}px, ${Y + dy}px) translate(-50%, -50%) scale(${k * s})`; p.b.animate([{ transform: at(0, 0.4), opacity: 0 }, { transform: at(-14, 1.15), opacity: 1, offset: 0.16 }, { transform: at(-30, 1), opacity: 1, offset: 0.65 }, { transform: at(-54, 0.95), opacity: 0 }], { duration: 950 + s * 250, easing: 'ease-out' }); }
+function pop(text, th, y, r, { c = '#fff6ea', s = 1 } = {}) { V.set(Math.sin(th) * r, y, Math.cos(th) * r).applyMatrix4(world.matrixWorld).project(camera); const p = pops[popI = (popI + 1) % pops.length]; let X = (V.x * 0.5 + 0.5) * innerWidth, Y = (-V.y * 0.5 + 0.5) * innerHeight; if (V.z > 1) return; if (coach) X = innerWidth / 2 + (X - innerWidth / 2) * Math.max(0, 1 - text.length * s * 11 / innerWidth); /* long cheers stay on a narrow screen */ else if (fp() && Math.hypot(X - innerWidth / 2, Y - innerHeight / 2) < innerHeight * 0.17) { X += (popI % 2 ? 1 : -1) * Math.min(innerWidth * 0.24, 190); Y += innerHeight * 0.1; } /* keep the crosshair clear */ p.b.textContent = text; p.b.style.color = c; p.b.getAnimations().forEach(a => a.cancel()); const at = (dy, k) => `translate(${clamp(X, 40, innerWidth - 90)}px, ${Y + dy}px) translate(-50%, -50%) scale(${k * s})`; p.b.animate([{ transform: at(0, 0.4), opacity: 0 }, { transform: at(-14, 1.15), opacity: 1, offset: 0.16 }, { transform: at(-30, 1), opacity: 1, offset: 0.65 }, { transform: at(-54, 0.95), opacity: 0 }], { duration: 950 + s * 250, easing: 'ease-out' }); }
 
 // ---------- input: keyboard, touch, mouse, gamepad
 const K = {}, tap = {}, on = k => K[k] || tap[k] > performance.now(), inp = { x: 0, jump: false, jumpP: false, swatP: false, downP: false }, tch = { x: 0, y: 0, jump: false, id: null, ox: 0, oy: 0, look: null, lx: 0, ly: 0, far: 0, t: 0 }; let pad = {};
@@ -210,18 +238,20 @@ addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey) return; const playing = mode === 'play' || mode === 'swoop'; if (playing && (e.code==='Tab'||JUMP.includes(e.code) || e.code.startsWith('Arrow'))) e.preventDefault(); if (e.repeat) return; K[e.code] = true; tap[e.code] = performance.now() + 70; /* a quick tap can start and end inside one frame */ audio.start();
   if(mode==='play' && e.code==='KeyT') toggleExplore();
   if(playing && e.code==='Tab'){e.preventDefault();pov.face(sim);}
-  if (JUMP.includes(e.code)) { if (mode === 'play') inp.jumpP = true; if (mode === 'swoop') modeT = 9; if (mode === 'win') modeT += 9; } if (SWAT.includes(e.code) && mode === 'play') inp.swatP = true; if (DOWN.includes(e.code) && mode === 'play') inp.downP = true; if (SPIT.includes(e.code) && mode === 'play') pov.fire(true); if (e.code === 'KeyR' && mode === 'play') pov.groom();
-  if (e.code === 'Escape' || e.code === 'KeyP') { if (playing) pause(); else if (mode === 'pause') resume(); else if (mode === 'map') toTitle(); else if (mode === 'card'||mode==='album') toMap(); else if(mode==='studio') $('leave').click(); } if (e.code === 'KeyM') $('mute').click();
+  if (JUMP.includes(e.code)) { if (mode === 'play') inp.jumpP = true; if (mode === 'swoop') modeT = 9; if (mode === 'win') modeT += 9; } if (coach) { if (e.code === 'KeyR' && mode === 'play') again(); } else { if (SWAT.includes(e.code) && mode === 'play') inp.swatP = true; if (DOWN.includes(e.code) && mode === 'play') inp.downP = true; if (SPIT.includes(e.code) && mode === 'play') pov.fire(true); if (e.code === 'KeyR' && mode === 'play') pov.groom(); }
+  if (mode === 'nap') { stir(); if (e.code === 'ArrowRight') nap.skip(); }
+  if (e.code === 'Escape' || e.code === 'KeyP') { if (playing) pause(); else if (mode === 'nap') wake(); else if (mode === 'pause') resume(); else if (mode === 'map') toTitle(); else if (mode === 'card'||mode==='album') toMap(); else if(mode==='studio') $('leave').click(); } if (e.code === 'KeyM') $('mute').click();
 });
 $('iris').addEventListener('animationend', () => $('iris').classList.remove('open'));
 addEventListener('keyup', e => { K[e.code] = false; if (SPIT.includes(e.code)) pov.fire(false); }); addEventListener('blur', () => { clearKeys(); });
 const useTouch = () => { if (!touchy) { touchy = true; $('touch').hidden = !(mode === 'play' || mode === 'swoop'); } };
 canvas.addEventListener('pointerdown', e => {
-  audio.start(); if (mode === 'title') { if (photo) { if (photo.t < 0) morph(); return; } mew(1); looks = 1.2; emmy.blink(); return; } if (mode === 'swoop') modeT = 9; if (mode === 'win') modeT += 9; if (mode !== 'play') return;
-  if (e.pointerType === 'mouse') { if(e.button===1){pov.face(sim);return;} if (e.button === 2) inp.swatP = true; else { if (!pov.locked) { pov.lock(); pov.cursor(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); } pov.fire(true); } return; } useTouch(); try { canvas.setPointerCapture(e.pointerId); } catch { /* the finger already left */ }
+  audio.start(); if (mode === 'title') { if (photo) { if (photo.t < 0) morph(); return; } mew(1); looks = 1.2; emmy.blink(); return; } if (mode === 'nap') { stir(); nap.poke(emmy); return; } if (mode === 'swoop') modeT = 9; if (mode === 'win') modeT += 9; if (mode !== 'play') return;
+  if (e.pointerType === 'mouse') { if(e.button===1){pov.face(sim);return;} if (e.button === 2) inp.swatP = !coach; else { if (!pov.locked) { pov.lock(); pov.cursor(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); } if (!coach) pov.fire(true); } return; } useTouch(); try { canvas.setPointerCapture(e.pointerId); } catch { /* the finger already left */ }
   if (e.clientX < innerWidth * 0.5 && tch.id === null) { tch.id = e.pointerId; tch.ox = e.clientX; tch.oy = e.clientY; tch.dn = false; stick(e.clientX, e.clientY, 0); } else if (tch.look === null) { tch.look = e.pointerId; tch.lx = e.clientX; tch.ly = e.clientY; tch.far = 0; tch.t = performance.now(); }
 });
 canvas.addEventListener('pointermove', e => {
+  if (mode === 'nap') stir();
   if (mode === 'title') mouse = (e.clientX / innerWidth - 0.5) * 2;
   if (e.pointerType === 'mouse') { if (mode !== 'play') return; if (pov.locked) { if (Math.abs(e.movementX) < 400 && Math.abs(e.movementY) < 400) pov.turn(e.movementX * 0.0023, e.movementY * 0.0021); } else pov.cursor(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); return; }
   if (e.pointerId === tch.look) { const dx = e.clientX - tch.lx, dy = e.clientY - tch.ly; tch.far += Math.abs(dx) + Math.abs(dy); tch.lx = e.clientX; tch.ly = e.clientY; if (tch.far > 9) pov.turn(dx * 0.0062, dy * 0.0052); return; }
@@ -230,13 +260,15 @@ canvas.addEventListener('pointermove', e => {
 });
 addEventListener('pointerup', e => { if (e.pointerType === 'mouse') pov.fire(false); });
 document.addEventListener('pointerlockchange', () => { const on = document.pointerLockElement === canvas; pov.onLock(on); if (!on && mode === 'play') pause(); });
-const lift = e => { if (e.pointerId === tch.look) { tch.look = null; if (tch.far < 10 && performance.now() - tch.t < 260 && mode === 'play') pov.fire(true, [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2]); /* tap something to cough at it */ } if(e.pointerId===tch.id && !tch.dn && mode==='play' && e.type==='pointerup') pov.fire(true,[e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2]);
+const lift = e => { if (e.pointerId === tch.look) { tch.look = null; if (tch.far < 10 && performance.now() - tch.t < 260 && mode === 'play' && !coach) pov.fire(true, [e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2]); /* tap something to cough at it */ } if(e.pointerId===tch.id && !tch.dn && mode==='play' && !coach && e.type==='pointerup') pov.fire(true,[e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2]);
   if (e.pointerId === tch.id) { tch.id = null; tch.x = tch.y = 0; stick(null, null, 0); const s = $('stick').style; s.left = s.top = s.bottom = ''; } if (e.pointerId === tch.jump) tch.jump = false; }; canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
 function stick(x, y, v, u = 0) { const s = $('stick'); if (x !== null) { s.style.left = clamp(x - 62, 8, innerWidth) + 'px'; s.style.top = clamp(y - 62, 8, innerHeight - 130) + 'px'; s.style.bottom = 'auto'; } s.firstElementChild.style.transform = `translate(${v * 34}px, ${u * 34}px)`; }
 const hold = (id, dn, up) => { const b = $(id); b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { /* same */ } b.classList.add('dn'); dn(); }); for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(n, () => { b.classList.remove('dn'); up && up(); }); }; hold('pawBtn',()=>{inp.swatP=true;}); hold('centerBtn',()=>pov.face(sim));
+function again() { if (!sim.arena.mark) return; sim.arena.again(sim); coach.row = 0; fellT = 0; Object.assign(prev, { th: sim.cat.th, y: sim.cat.y, r: sim.cat.r }); pov.face(sim); audio.fx('ooze'); fx.burst(sim.arena.x, sim.cat.y + 0.5, sim.arena.z, 18, { s: 3, up: 3, size: 0.17, t: 0.6, cols: GLIT }); }
+hold('againBtn', () => { if (mode === 'play') again(); });
 hold('chargeBtn',()=>{tch.charge=true;},()=>{tch.charge=false;});
 hold('jumpBtn', () => { if (mode === 'play') inp.jumpP = true; if (mode === 'swoop') modeT = 9; tch.jump = 'b'; }, () => { if (tch.jump === 'b') tch.jump = false; }); hold('swatBtn', () => { if (mode === 'play') pov.fire(true); }, () => pov.fire(false)); hold('slipBtn', () => { inp.downP = true; });
-let mouse = 0; addEventListener('contextmenu', e => { if (e.target === canvas || e.target.closest?.('#touch')) e.preventDefault(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.sleep(true); } else audio.sleep(false); });
+let mouse = 0; addEventListener('contextmenu', e => { if (e.target === canvas || e.target.closest?.('#touch')) e.preventDefault(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.sleep(true); } else { audio.sleep(false); if (mode === 'nap') keepAwake(true); } });
 let turnV = 0;
 function read(dt) {
   sim.easy = touchy; // a kinder climb for thumbs
@@ -245,7 +277,7 @@ function read(dt) {
   inp.charge=!!(on('KeyV')||tch.charge||g?.buttons[6]?.pressed);
   if (g) { const explore=g.buttons[4]?.pressed;
     if(explore&&!pad.explore&&mode==='play') toggleExplore();
-    const rec=g.buttons[3]?.pressed; if(rec&&!pad.rec&&mode==='play') pov.face(sim); const z = v => (Math.abs(v || 0) > 0.2 ? v : 0); st = z(g.axes[0]) || st; f = -z(g.axes[1]) || f; if (z(g.axes[2]) || z(g.axes[3])) pov.turn(z(g.axes[2]) * 3 * dt, z(g.axes[3]) * 2.2 * dt); const rt = g.buttons[7]?.pressed || g.buttons[5]?.pressed; if (rt !== !!pad.rt && mode === 'play') pov.fire(!!rt); const a = g.buttons[0]?.pressed, b = g.buttons[2]?.pressed || g.buttons[1]?.pressed, s = g.buttons[9]?.pressed, dn = g.buttons[13]?.pressed || g.buttons[10]?.pressed; if (dn && !pad.dn) inp.downP = true; if (a) j = true; if (a && !pad.a) { if (mode === 'play') inp.jumpP = true; else document.querySelector('.screen.show .big')?.click(); } if (b && !pad.b) inp.swatP = true; if (s && !pad.s) mode === 'pause' ? resume() : pause(); pad = { explore, rec, a, b, s, dn, rt: !!rt }; }
+    const rec=g.buttons[3]?.pressed; if(rec&&!pad.rec&&mode==='play') pov.face(sim); const z = v => (Math.abs(v || 0) > 0.2 ? v : 0); st = z(g.axes[0]) || st; f = -z(g.axes[1]) || f; if (z(g.axes[2]) || z(g.axes[3])) pov.turn(z(g.axes[2]) * 3 * dt, z(g.axes[3]) * 2.2 * dt); const rt = g.buttons[7]?.pressed || g.buttons[5]?.pressed; if (rt !== !!pad.rt && mode === 'play' && !coach) pov.fire(!!rt); const a = g.buttons[0]?.pressed, b = g.buttons[2]?.pressed || g.buttons[1]?.pressed, s = g.buttons[9]?.pressed, dn = g.buttons[13]?.pressed || g.buttons[10]?.pressed; if (dn && !pad.dn) inp.downP = true; if (a) j = true; if (a && !pad.a) { if (mode === 'play') inp.jumpP = true; else document.querySelector('.screen.show .big')?.click(); } if (b && !pad.b) { if (!coach) inp.swatP = true; else if (mode === 'play') again(); } if (s && !pad.s) mode === 'pause' ? resume() : pause(); pad = { explore, rec, a, b, s, dn, rt: !!rt }; }
   turnV += (tu * 2.7 - turnV) * Math.min(1, dt * 12); if (mode === 'play') { if (Math.abs(turnV) > 0.02) pov.turn(turnV * dt, 0); pov.drift(dt, sim, !!(f || st), f < 0 && !st); const c = sim.cat, a = Math.sin(pov.look.yaw); if (!sim.roaming && !f && !st && c.pad && Math.abs(c.vx) < 1.2 && Math.abs(a) > 0.3) c.face = Math.sign(a); /* standing still, she faces where you look */ }
   if(sim.roaming){
     const a=pov.look.yaw;
@@ -270,6 +302,16 @@ const EV = {
   floorLand(e,c){
     pov.land(e.v); emmy.land(e.v); audio.fx('land',e.v);
     if(e.v>6) fx.burst(...at(c.th,c.y+.1,c.r),7,{s:1.9,up:1.3,t:.36,size:.12,cols:['#fff7d9','#d3f4ff']});
+  },
+  leap(e, c) {
+    if (!coach) return; const old = { ...coach.best }, r = coach.land(e); fellT = r.floor ? 6 : 0; gymRoom.landed(r);
+    const cheer = (t, s = 1.2) => { pop(t, c.th, c.y + 1.7, c.r, { c: '#ffd24a', s }); fx.burst(...at(c.th, c.y + 0.7, c.r), 22, { s: 4, up: 4, size: 0.2, t: 0.8, cols: GLIT }); };
+    if (r.news.length || r.drills.length) keep();
+    if (r.drills.length) { audio.fx('wreath'); mew(1); cheer(r.drills.at(-1).cheer, 1.5); if (coach.complete) { emmy.wear('champ'); audio.fx('win'); say('Coach Vac: “Gold sweatband. I am not crying, I am full of dust.”', 1); } else say(pick(PRAISE), 1); }
+    else if (r.news.includes('far') && old.far) { audio.fx('zoom'); mew(1); cheer(`${feet(r.far)}! New best`, 1.4); }
+    else if (r.news.includes('high') && old.high) { audio.fx('nap'); cheer(`${feet(coach.best.high)} up! New best`); }
+    else if (r.far * FEET >= 2) pop(feet(r.far), c.th, c.y + 1.6, c.r, { s: 1.05 });
+    else if (r.floor && e.jumped && e.from.p !== sim.arena.floor && e.from.y > 6 && Math.random() < 0.6) say(pick(FLOORED));
   },
   treat(e,c) {
     mew(1); pop(e.n===3?'All three fish!':'Yum!',c.th,c.y+1.4,c.r);
@@ -310,6 +352,8 @@ const EV = {
   mouse(e) { audio.fx('squeak'); pop('squeak?', e.th, e.y + 1, sim.R(e.y) + 0.6, { s: 0.85, c: '#ffd9e2' }); }, squeak() { audio.fx('squeak'); }, caught(e) { audio.fx('caught'); fx.burst(...at(e.th, e.y + 0.4), 16, { s: 3, up: 4, cols: ['#ffb7cb', '#ffffff', '#ffd24a'] }); if (sim.mice === 1) say('Mouse caught, scolded, and released.', 1); },
   pounce() { $('touch').hidden=true; $('hud').classList.add('finale'); mew(1); $('combo').classList.remove('on'); slowTo(0.45, 0.5); }, starhit() { audio.fx('starhit'); audio.duck(0.12, 0.05); shake = 0.5; slowTo(0.22, 1.0); fx.burst(0, sim.H + 2.6, 0, 60, { s: 9, up: 6, size: 0.34, t: 1.5, g: 7, cols: ['#ffd24a', '#fff3c4', '#ffffff'] }); say('Star: detached.', 1); }, starcrash(e) { elapsed=.001; say(stories[def.id][1],1); audio.fx('starcrash'); shake = 0.6; fx.burst(e.x, 0.6, e.z, 80, { s: 10, up: 11, size: 0.4, t: 1.5, cols: ['#ffd24a', '#fff3c4', '#ff6a78'] }); panic = 1; blackout = 1.5; }, win() { go('win'); audio.fx('win'); audio.duck(0.6); },
 };
+const PRAISE = ['Coach Vac: “Again. But higher.”', 'Coach Vac: “I felt that through the floorboards.”', 'Coach Vac: “Textbook. If cats read textbooks.”', 'Coach Vac: “Nice pants. Nicer jump.”', 'Coach Vac: “That lamp never stood a chance.”'];
+const FLOORED = ['Coach Vac: “The floor is also a personal best.”', 'Coach Vac: “Shake it off. Lick it off. Whatever you do.”', 'Coach Vac: “I will vacuum around you.”', 'Coach Vac: “Gravity: undefeated. For now.”'];
 let blackout = 0; const slowTo = (v, t) => { slow = v; slowT = t; };
 
 // ---------- camera
@@ -320,7 +364,7 @@ function chase(dt, c, out) { // over the shoulder, on the outside of the tree
   const y = clamp(cam.y, 0, s.H + 3), slope = s.R(Math.min(s.H, y + 2.5)) - s.R(Math.max(0, y - 1)), under = clamp(slope * 1.3 + 0.35, 0, 1), r = s.R(clamp(y, 0, s.H)) + PHY.off, D = r + dist(), h = lerp(portrait ? 4.0 : 3.0, 0.8, under);
   out.set(Math.sin(cam.th) * D, y + h, Math.cos(cam.th) * D); W.set(Math.sin(cam.th) * r * 0.35, y + (portrait ? 1.0 : 1.75) - (fall ? 2.5 : 0), Math.cos(cam.th) * r * 0.35);
 }
-const eye = { th: 0, y: 0, r: 7 }, Qi = new T.Quaternion(), Q1 = new T.Quaternion(), P1 = new T.Vector3();
+const eye = { th: 0, y: 0, r: 7 }, Qi = new T.Quaternion(), QF = new T.Quaternion(), Q1 = new T.Quaternion(), P1 = new T.Vector3();
 const fp = () => { const s = sim.cat.state; return (mode === 'play' || mode === 'swoop' || mode === 'pause' || mode === 'over') && (s === 'play' || s === 'tumble' || s === 'over'); };
 const cut0 = new T.Vector3(), cutQ = new T.Quaternion(), M1 = new T.Vector3(); let cutT = 9, behind = false;
 function shoot(dt, t) {
@@ -334,6 +378,7 @@ function shoot(dt, t) {
     cam.th = c.th; cam.y = c.y; const a = Math.atan2(camera.position.x, camera.position.z) - 0.62; key.position.set(Math.sin(a) * 20, camera.position.y + 17, Math.cos(a) * 20); key.target.position.set(0, camera.position.y - 1, 0); return;
   }
   const c = sim.cat, wide = portrait ? 1.32 : 1;
+  if (mode === 'nap') { nap.view(V, W, portrait); if (Math.abs(camera.fov - 40) > 0.05) lens(40); camera.position.copy(V); camera.lookAt(W); key.position.set(V.x * 0.6, V.y + 9, V.z * 0.6); key.target.position.copy(W); return; }
   if (mode==='studio') {
     const a=c.th+photoAngle, d=portrait?4.25:3.45;
     W.copy(emmy.root.position); W.y+=1.02;
@@ -387,6 +432,8 @@ function frame(now) {
     if(sim.roaming) world.quaternion.identity();
     else world.rotation.set(tip+(sway*Math.cos(sim.tiltPhi)+lean+wobble)*up,0,(wobble*.6-sway*Math.sin(sim.tiltPhi))*up);
   }
+  if (coach) { fellT -= g; gymRoom.update(T0, g, mode === 'play', camera); }
+  if (nap) { nap.update(dt, emmy); if ((stirT -= dt) < 0) $('nap').classList.add('quiet'); }
   spectacle.update(T0,g,elapsed,mode==='play' && c.state==='play', mode==='studio',camera);
   sim.idle=!['play','swoop','pause'].includes(mode);
   if (blackout > 0) { blackout -= dt; tree.dim(Math.random() < 0.5 ? 0.15 : clamp(1.2 - blackout, 0, 1)); if (blackout <= 0) tree.dim(1); }
@@ -403,6 +450,7 @@ function frame(now) {
   let ey = y + (def.id==='home'&&(c.pad?.kind==='ground'||(c.pad===sim.arena.floor&&r<15.5))?.072:0) + (mode==='studio'&&photoPose===2?.38:0) - (c.pad ? sagNow : 0), er = r, eth = th;
   if (mode === 'title') { const p = sim.main[1]; ey = p.y; er = sim.R(p.y) + PHY.off; eth = p.th; pose.th = eth; const k = photo ? 0 : ease(settle); pose.turn = lerp(Math.atan2(camera.position.x, camera.position.z) - eth, portrait ? -.22 : -.86, k); looks = Math.max(0, looks - dt); pose.look = (mouse*.34+(portrait?.2:.52))*k; pose.calm = 1 - k; pose.zoom = looks; } if (top) { pose.th = camera.position.x || camera.position.z ? Math.atan2(camera.position.x, camera.position.z) : 0; pose.turn = 0.2; }
   if (box && Math.random() < dt * 1.4) fx.burst((Math.random() - 0.5) * 9, sim.H + 5 + Math.random() * 3, (Math.random() - 0.5) * 9, 26, { s: 5, up: 1, size: 0.26, t: 1.5, g: 4, cols: GLIT });
+  if (nap) { Object.assign(pose, { mode: 'nap', nap: nap.pose, breath: nap.breath, heading: nap.spot.yaw, vx: 0, on: true, lick: false }); eth = Math.atan2(nap.spot.x, nap.spot.z); er = Math.hypot(nap.spot.x, nap.spot.z); ey = nap.spot.y; }
   emmy.root.position.set(Math.sin(eth) * er, ey, Math.cos(eth) * er);
   const boxed=level===0 && elapsed>1.45 && ['play','win','report'].includes(mode);
   if(boxed){
@@ -413,7 +461,7 @@ function frame(now) {
   if(boxed)emmy.root.quaternion.premultiply(Qi.copy(world.quaternion).invert());
   Object.assign(eye, { th, y, r }); if (c.zoom > 0 && live) { fx.burst(...at(c.th + (Math.random() - 0.5) * 0.6, c.y + 0.4 + Math.random() * 2, c.r + 0.6), 1, { s: 0.8, up: 0.8, size: 0.24, t: 0.6, g: 1, cols: ['#6fe08a', '#ffd24a', '#7ac0ff', '#ff8fb0'] }); if (c.zoom < 0.05) audio.tempo(1); } else if (c.zoom <= 0 && c.zoom > -0.05) audio.tempo(1);
   tree.part(emmy.root.position.x, emmy.root.position.y, emmy.root.position.z, mode === 'title' || mode === 'card' || mode === 'map' ? 0 : 0.55);
-  shoot(dt, T0); see.value.w = -1; if (first || mode==='studio') { camera.updateMatrixWorld(); if (first && mode==='play' && pov.shoot(dt * slow, sim, camera, Qi.copy(world.quaternion).invert(), emmy.mouth(M1))) { M1.applyQuaternion(Qi); fx.burst(M1.x, M1.y, M1.z, 6, { s: 2.2, up: 1.4, size: 0.1, t: 0.4, g: 6, cols: ['#7d7263', '#d9cdb9', '#ffffff'] }); } V.copy(emmy.root.position); V.y += 0.6; V.applyQuaternion(world.quaternion).applyMatrix4(camera.matrixWorldInverse); see.value.set(V.x,V.y,V.z,mode==='studio'?0:see.inside); } pov.fur(sim, T0); sights(first); const u = snow.material.uniforms; u.uC.value.copy(camera.position); if (snow.visible) { windX += sim.wind * g * 3.2; u.uW.value = windX; u.uX.value.set(Math.cos(cam.th), -Math.sin(cam.th)); }
+  shoot(dt, T0); see.value.w = -1; if (first || mode==='studio') { camera.updateMatrixWorld(); if (first && mode==='play' && !coach && pov.shoot(dt * slow, sim, camera, Qi.copy(world.quaternion).invert(), emmy.mouth(M1))) { M1.applyQuaternion(Qi); fx.burst(M1.x, M1.y, M1.z, 6, { s: 2.2, up: 1.4, size: 0.1, t: 0.4, g: 6, cols: ['#7d7263', '#d9cdb9', '#ffffff'] }); } V.copy(emmy.root.position); V.y += 0.6; V.applyQuaternion(world.quaternion).applyMatrix4(camera.matrixWorldInverse); see.value.set(V.x,V.y,V.z,mode==='studio'?0:see.inside); if (sim.roaming) { const h = camera.position.y - emmy.root.position.y; V.set(0, 1, 0).applyQuaternion(QF.copy(camera.quaternion).invert()); feetAt.value.set(V.x, V.y, V.z, h > 0.4 ? h : 99); } } pov.fur(sim, T0); sights(first); const u = snow.material.uniforms; u.uC.value.copy(camera.position); if (snow.visible) { windX += sim.wind * g * 3.2; u.uW.value = windX; u.uX.value.set(Math.cos(cam.th), -Math.sin(cam.th)); }
   if (live || mode === 'swoop') { hud(); if (sayT > 0 && (sayT -= dt) <= 0) $('say').classList.remove('on'); sayQ -= dt; if (mode === 'play' && !sim.roaming && c.state==='play' && (calm += dt) > 13) { calm = 0; heckle(); } }
   if (mode === 'win' && modeT > 3.4) { go('report'); finish(true); } if (mode === 'over' && modeT > 1.1) { go('report'); finish(false); }
   renderer.render(scene, camera);
@@ -429,10 +477,10 @@ function tuneUp(raw) {
 }
 
 // small handle for testing, or for the very curious
-const EMMY = window.EMMY = { get photo() { return photo; }, morph, get emmy() { return emmy; }, get sim() { return sim; }, get mode() { return mode; }, get ratio() { return ratio; }, get info() { return renderer.info; }, get camera() { return camera; }, pov, inp, brief, begin, load, auto: null, LEVELS, frame(n = 1, ms = 16.7) { for (let i = 0; i < n; i++) { lastT = performance.now() - ms; const q = requestAnimationFrame; window.requestAnimationFrame = () => 0; frame(performance.now()); window.requestAnimationFrame = q; } } };
+const EMMY = window.EMMY = { get photo() { return photo; }, morph, get emmy() { return emmy; }, get sim() { return sim; }, get mode() { return mode; }, get ratio() { return ratio; }, get info() { return renderer.info; }, get camera() { return camera; }, pov, inp, brief, begin, practice, snooze, get nap() { return nap; }, get coach() { return coach; }, load, auto: null, LEVELS, frame(n = 1, ms = 16.7) { for (let i = 0; i < n; i++) { lastT = performance.now() - ms; const q = requestAnimationFrame; window.requestAnimationFrame = () => 0; frame(performance.now()); window.requestAnimationFrame = q; } } };
 
 (async () => {
   try { await Promise.race([Promise.all([document.fonts.load('700 64px "Mountains of Christmas"'), document.fonts.load('600 20px Fredoka')]), new Promise(r => setTimeout(r, 1800))]); } catch { /* the fallback font is also festive */ }
   try { photo = await Promise.race([makePhoto(), new Promise(r => setTimeout(() => r(null), 6000))]); } catch { /* no photo? straight to the drawing */ }
-  $('keys').hidden = coarse; if (coarse) $('keysT').hidden = false; load(0); show('title'); const b = $('playBtn'), more = save.open > 1; b.disabled = false; $('loadText').textContent = more ? 'Attack the trees!' : 'Unleash Emmy'; b.focus({ preventScroll: true }); audio.play('silent'); lastT = performance.now(); requestAnimationFrame(frame);
+  $('keys').hidden = coarse; if (coarse) $('keysT').hidden = false; load(0); show('title'); const b = $('playBtn'), more = save.open > 1; b.disabled = $('gymBtn').disabled = $('napBtn').disabled = false; $('loadText').textContent = more ? 'Attack the trees!' : 'Unleash Emmy'; b.focus({ preventScroll: true }); audio.play('silent'); lastT = performance.now(); requestAnimationFrame(frame);
 })();

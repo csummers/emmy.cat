@@ -189,3 +189,31 @@ dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 
   #roamBtn, #snacks { font-size:13px; padding:6px 9px; }
   #card .row button { padding-inline:12px; font-size:16px; }
 }
+
+/* ---------- jumping practice */
+body[data-kind="gym"] :is(#tries,#climb,#snacks,#roamBtn,#score,#count,#mischief,#combo,#aim,#ammo,#pawBtn,#swatBtn,#slipBtn) { display:none !important; }
+body:not([data-kind="gym"]) #againBtn { display:none !important; }
+#gym { position:absolute; inset:calc(var(--s) + 12px) var(--r) auto var(--l); display:flex; justify-content:space-between; gap:12px; pointer-events:none; }
+#drill { background:var(--snow); color:var(--ink); border-radius:14px; padding:10px 16px 11px; max-width:290px; height:max-content; display:grid; line-height:1.25; box-shadow:0 6px 18px rgba(10,4,8,.35); border-left:8px solid #c3208a; }
+#drill b { font-size:14px; font-weight:600; color:#a11770; } #drill span { font-size:19px; font-weight:600; } #drill i { font-style:normal; font-size:14px; margin-top:4px; } #drill i:empty { display:none; }
+#records { margin-right:62px; background:#081c19d9; color:var(--snow); border-radius:14px; padding:9px 14px; height:max-content; grid-template-columns:auto auto; gap:2px 14px; font-size:15px; } #records dt { font-weight:500; } #records dd { font-weight:600; color:var(--gold); }
+body[data-kind="gym"] #hint { font-size:22px; font-variant-numeric:tabular-nums; }
+#touch #againBtn { width:72px; height:72px; right:calc(var(--r) + 136px); bottom:calc(var(--b) + 14px); background:#12766a; }
+#touch #againBtn svg { width:28px; }
+
+/* ---------- nap time */
+#veil { position:fixed; inset:0; background:#0a0705; pointer-events:none; }
+body[data-kind="nap"] #frost { background:radial-gradient(ellipse at 50% 50%, transparent 52%, rgba(10,5,3,.6) 100%); }
+#nap { place-items:end center; cursor:default; pointer-events:none; }
+#napBar { pointer-events:auto; display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:center; background:#0b241dd9; border-radius:18px; padding:10px 12px 12px 18px; transition:opacity 1.2s; }
+#napBar p { font:700 26px/1.1 "Mountains of Christmas", Georgia, serif; margin-right:8px; } #napBar button { min-height:46px; } #napBar .big { font-size:17px; padding:9px 18px; min-height:46px; }
+#nap.quiet #napBar { opacity:0; } #nap.quiet #napBar:focus-within:has(:focus-visible) { opacity:1; }
+@media(max-width:700px) {
+  #napBar p { width:100%; text-align:center; margin:0; } #napBar { padding:10px; gap:8px; } #napBar button, #napBar .big { font-size:14.5px; padding:8px 11px; }
+  #gym { flex-direction:column; justify-content:start; gap:8px; }
+  #drill { margin-right:62px; max-width:none; width:max-content; padding:8px 12px 9px; border-left-width:6px; } #drill b { font-size:12.5px; } #drill span { font-size:16px; } #drill i { font-size:13px; }
+  #records { margin:0; grid-template-rows:auto auto; grid-auto-flow:column; grid-template-columns:repeat(3,auto); justify-content:space-between; font-size:13px; padding:6px 14px; gap:0 12px; }
+  body[data-kind="gym"] #hud .mid { top:calc(var(--s) + 172px); left:16px; right:16px; }
+}
+@media(max-height:520px) { #drill { padding:7px 12px 8px; } #drill span { font-size:16px; } #drill i { font-size:13px; } #records { font-size:13px; padding:6px 11px; } }
+@media(min-width:701px) and (max-width:1060px) { body[data-kind="gym"] #hud .mid { position:fixed; top:calc(var(--s) + 12px); left:calc(var(--l) + 298px); right:calc(var(--r) + 256px); margin:0; } }

@@ -39,11 +39,22 @@ export function furnish(A) {
         case 'Wall shelf':
           g.box(0,h-.27,0,w,.27,d,'#995635').box(0,h-.1,0,w,.1,d,'#e7ba89');
           break;
+        case 'Curtain rail':
+          g.box(0,h-.34,0,w,.34,d,['#6b4020','#a86a38']).box(0,h-1.5,0,w*.55,1.2,d-.4,'#8e1220');
+          for(const z of [-d/2,d/2]) g.ball(0,h-.2,z,.5,'#f2c14e',12);
+          break;
+        case 'Top shelf':
+          g.box(0,h-.4,0,w,.27,d,'#b07a18').box(0,h-.13,0,w+.12,.13,d+.12,'#ffd24a');
+          for(const z of [-d*.3,d*.3]) g.box(-.5,h-1.6,z,w-1,1.3,.2,'#8f5a30');
+          break;
+        case 'Crash mat':
+          g.box(0,0,0,w,h,d,['#1d4fa0','#2f6fd0']).box(0,h-.02,0,w-.9,.05,d-.9,'#3f86e8').box(0,h+.025,0,w-.9,.02,.5,'#fff6ea').box(0,h+.025,0,.5,.02,d-.9,'#fff6ea');
+          break;
         case 'Window seat':
           g.box(0,0,0,w,h-.4,d,'#a26b44').box(0,h-.4,0,w,.4,d,'#b02439');
           break;
         case 'Footstool':
-          g.box(0,.35,0,w,h-.35,d,'#669181').box(0,h-.5,0,w+.06,.5,d+.06,'#8fb4a0');
+          g.box(0,.35,0,w,h-.6,d,'#669181').box(0,h-.5,0,w+.06,.5,d+.06,'#8fb4a0');
           for(const x of [-w*.4,w*.4]) for(const z of [-d*.38,d*.38]) g.box(x,0,z,.3,.36,.3,'#764627');
           break;
       }

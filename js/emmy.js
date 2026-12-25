@@ -5,6 +5,7 @@ const FUR = '#968f83', DARK = '#242328', PALE = '#d9cdb9', TAWNY = '#a98563', IN
 const fur = rgb(FUR), dark = rgb(DARK), pale = rgb(PALE), tawny = rgb(TAWNY), white = rgb('#f7f1e8');
 
 import {headTex,bodyTex,skullShape,iris,muzzle,limb} from './tabby.js';
+import {gymwear} from './gymwear.js';
 
 function loft(rows, seg) { // rows: [z, y, rx, ry]
   const p = [], uv = [], ix = [];
@@ -16,7 +17,9 @@ function loft(rows, seg) { // rows: [z, y, rx, ry]
 // It is a curve (sideways X, up-and-down Y, stretch, twist); the skin follows it on the graphics card, the legs and head follow it here.
 const BEND = `uniform vec4 uX; uniform vec4 uY; varying float vB; vec3 bC, bR, bU, bT;
 void bendAt(float z) { float st = uY.y; bC = vec3(uX.x + z * (uX.y + z * (uX.z + z * uX.w)), uY.x * (0.09 - z * z), z * st);
-  bT = normalize(vec3(uX.y + z * (2.0 * uX.z + 3.0 * z * uX.w), -2.0 * uY.x * z, st)); vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), bT)), u = cross(bT, r); float a = uY.z * z, c = cos(a), s = sin(a); bR = r * c + u * s; bU = u * c - r * s; }
+  bT = normalize(vec3(uX.y + z * (2.0 * uX.z + 3.0 * z * uX.w), -2.0 * uY.x * z, st)); vec3 r = normalize(cross(vec3(0.0, 1.0, 0.0), bT)), u = cross(bT, r);
+  if (abs(uY.w) > 0.01) { float q = uY.w * z * st; bC.yz = vec2(cos(q) - 1.0, sin(q)) / uY.w; bT = normalize(vec3(bT.x, -sin(q), cos(q))); r = normalize(vec3(1.0, 0.0, 0.0) - bT * bT.x); u = cross(bT, r); } // asleep: rolled up along a circle
+  float a = uY.z * z, c = cos(a), s = sin(a); bR = r * c + u * s; bU = u * c - r * s; }
 `;
 const STN = [-0.46, -0.08, 0.27, 0.58]; // where along her we ask "is there a branch here?"
 const VINV = (() => { // turns four sideways offsets into one smooth curve
@@ -43,9 +46,10 @@ const cap = (R, a, col) => { const g = new T.SphereGeometry(R, 18, 5, 0, Math.PI
 export function makeEmmy(gear) {
   const root = new T.Group(), flip = new T.Group(), body = new T.Group(), head = new T.Group(); root.add(flip); flip.add(body); root.scale.setScalar(1.3);
   const uX = { value: new T.Vector4() }, uY = { value: new T.Vector4(0, 1, 0, 0) };
-  const bm = new T.MeshLambertMaterial({ map: bodyTex() }); bm.onBeforeCompile = s => { s.uniforms.uX = uX; s.uniforms.uY = uY; s.vertexShader = BEND.replace(' varying float vB;', '') + s.vertexShader.replace('#include <beginnormal_vertex>', 'bendAt(position.z); vec3 objectNormal = bR * normal.x + bU * normal.y + bT * normal.z;').replace('#include <begin_vertex>', 'float bq = inversesqrt(uY.y); vec3 transformed = bC + (bR * position.x + bU * position.y) * bq;'); }; bm.customProgramCacheKey = () => 'spine';
+  const spined = bm => { bm.onBeforeCompile = s => { s.uniforms.uX = uX; s.uniforms.uY = uY; s.vertexShader = BEND.replace(' varying float vB;', '') + s.vertexShader.replace('#include <beginnormal_vertex>', 'bendAt(position.z); vec3 objectNormal = bR * normal.x + bU * normal.y + bT * normal.z;').replace('#include <begin_vertex>', 'float bq = inversesqrt(uY.y); vec3 transformed = bC + (bR * position.x + bU * position.y) * bq;'); }; bm.customProgramCacheKey = () => 'spine'; return bm; };
+  const bm = spined(new T.MeshLambertMaterial({ map: bodyTex() })), rows = dense([[-0.5, 0.02, 0.01, 0.01], [-0.48, 0.02, 0.085, 0.095], [-0.42, 0.01, 0.14, 0.155], [-0.32, 0, .196, .213], [-0.2, 0, .184, .202], [-0.06, 0, 0.158, 0.175], [0.08, -0.01, 0.158, 0.178], [0.22,-.014,.173,.206], [0.33, 0.02, 0.152, 0.175], [0.42,.079,.135,.163], [0.5, 0.13, 0.09, 0.1], [0.54, 0.16, 0.01, 0.01]], 3);
   const hm = new T.MeshLambertMaterial({ map: headTex() });
-  const torso = new T.Mesh(loft(dense([[-0.5, 0.02, 0.01, 0.01], [-0.48, 0.02, 0.085, 0.095], [-0.42, 0.01, 0.14, 0.155], [-0.32, 0, .196, .213], [-0.2, 0, .184, .202], [-0.06, 0, 0.158, 0.175], [0.08, -0.01, 0.158, 0.178], [0.22,-.014,.173,.206], [0.33, 0.02, 0.152, 0.175], [0.42,.079,.135,.163], [0.5, 0.13, 0.09, 0.1], [0.54, 0.16, 0.01, 0.01]], 3), 20), bm); torso.frustumCulled = false; body.add(torso);
+  const torso = new T.Mesh(loft(rows, 20), bm); torso.frustumCulled = false; body.add(torso);
   // head
   head.position.set(0, 0.2, 0.5); body.add(head);
   const skull = new T.Mesh(skullShape(), hm); skull.scale.set(1.025,1,1); head.add(skull);
@@ -66,6 +70,8 @@ export function makeEmmy(gear) {
     const hl = new Geo(); hl.add(cap(0.283, 0.039)[0], M(0, 0, 0, -0.1, 0.09, 0), '#ffffff'); hl.add(cap(0.283, 0.016)[0], M(0, 0, 0, 0.1, -0.1, 0), '#e8f0ff'); for(let i=0;i<3;i++) hl.add(cap(.284,.012)[0],M(0,0,0,-.14,.015-i*.06,0),['#ffcf48','#ff9581','#9fffe7'][i]);
     e.add(mesh(hl, basic)); eyes.push(e); pupils.push(p);
   }
+  // shut eyes: two soft curves, for napping only
+  const lids = [-1, 1].map(s => { const m = new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => { const u = i / 4 - 1, x = u * 0.075, y = -0.026 + 0.03 * u * u + u * s * 0.012; return new T.Vector3(x, y, Math.sqrt(0.0765 - x * x - y * y)); })), 16, 0.0062, 5), new T.MeshBasicMaterial({ color: '#17110f' })); m.rotation.set(-0.058, s * 0.405, 0); m.visible = false; skull.add(m); return m; });
   const ears = [-1, 1].map(s => { const e = new T.Group(), k = ear(s); e.add(k); e.position.set(s * 0.158, 0.145, -0.02); head.add(e); return e; });
   const wp=[];
   for(const side of [-1,1]) for(let i=0;i<8;i++) {
@@ -95,17 +101,18 @@ export function makeEmmy(gear) {
   const tg = new T.BufferGeometry(); tg.setAttribute('position', new T.BufferAttribute(tp, 3)); tg.setAttribute('normal', new T.BufferAttribute(tn, 3)); tg.setAttribute('color', new T.Float32BufferAttribute(tc, 3)); tg.setIndex(ti); const tail = new T.Mesh(tg, lit2); tail.frustumCulled = false; body.add(tail);
   // collar and seasonal wardrobe
   const cg = new Geo(); cg.ring(0, 0.075, 0.42, 0.148, 0.021, '#c4142b', Math.PI / 2 - 0.95, 0, 0, 20); cg.ball(0, -0.085, 0.475, 0.036, '#f2c14e', 10); const collar = mesh(cg, shiny('gloss')); body.add(collar);
-  const wear = new T.Group(); head.add(wear); const scarf = new T.Group(); body.add(scarf); if (gear) dress(gear, wear, scarf);
+  const wear = new T.Group(); head.add(wear); const scarf = new T.Group(); body.add(scarf); let strip = null;
+  const outfit = id => { strip?.(); strip = null; if (id === 'gym' || id === 'champ') strip = gymwear({ body, head, legs, spined, loft, rows }, id === 'champ'); else if (id) dress(id, wear, scarf); }; outfit(gear);
 
   const P = { pitch: 0, roll: 0, y: 0, sq: 1, hy: 0, hp: 0, hr: 0, ear: 0, lift: 0.6, curl: 0.3, wag: 0.3, eye: 1, pup: 0.8, arch: 0, st: 1, tw: 0, air: 0, sw: 0, L: [[0, 0], [0, 0], [0, 0], [0, 0]], yaw: 0 };
-  const V4 = new T.Vector4(), lanes = [0, 0, 0, 0], bC = new T.Vector3(), bR = new T.Vector3(), bU = new T.Vector3(), bT = new T.Vector3(), UP = new T.Vector3(0, 1, 0), bM = new T.Matrix4(), bQ = new T.Quaternion(), hQ = new T.Quaternion(), hE = new T.Euler();
-  const spine = z => { const x = uX.value, y = uY.value, st = y.y; bC.set(x.x + z * (x.y + z * (x.z + z * x.w)), y.x * (0.09 - z * z), z * st); bT.set(x.y + z * (2 * x.z + 3 * z * x.w), -2 * y.x * z, st).normalize(); bR.crossVectors(UP, bT).normalize(); bU.crossVectors(bT, bR); const a = y.z * z, c = Math.cos(a), s = Math.sin(a), rx = bR.x, ry = bR.y, rz = bR.z; bR.multiplyScalar(c).addScaledVector(bU, s); bU.multiplyScalar(c); bU.x -= rx * s; bU.y -= ry * s; bU.z -= rz * s; bM.makeBasis(bR, bU, bT); bQ.setFromRotationMatrix(bM); };
+  const V4 = new T.Vector4(), lanes = [0, 0, 0, 0], bC = new T.Vector3(), bR = new T.Vector3(), bU = new T.Vector3(), bT = new T.Vector3(), UP = new T.Vector3(0, 1, 0), bM = new T.Matrix4(), bQ = new T.Quaternion(), hQ = new T.Quaternion(), hE = new T.Euler(), nE = new T.Euler();
+  const spine = z => { const x = uX.value, y = uY.value, st = y.y; bC.set(x.x + z * (x.y + z * (x.z + z * x.w)), y.x * (0.09 - z * z), z * st); bT.set(x.y + z * (2 * x.z + 3 * z * x.w), -2 * y.x * z, st).normalize(); if (Math.abs(y.w) > 0.01) { const q = y.w * z * st; bC.y = (Math.cos(q) - 1) / y.w; bC.z = Math.sin(q) / y.w; bT.set(bT.x, -Math.sin(q), Math.cos(q)).normalize(); bR.set(1, 0, 0).addScaledVector(bT, -bT.x).normalize(); } else bR.crossVectors(UP, bT).normalize(); bU.crossVectors(bT, bR); const a = y.z * z, c = Math.cos(a), s = Math.sin(a), rx = bR.x, ry = bR.y, rz = bR.z; bR.multiplyScalar(c).addScaledVector(bU, s); bU.multiplyScalar(c); bU.x -= rx * s; bU.y -= ry * s; bU.z -= rz * s; bM.makeBasis(bR, bU, bT); bQ.setFromRotationMatrix(bM); };
   const hang = (o, z) => { spine(z); o.quaternion.copy(bQ); o.position.copy(bC).addScaledVector(bT, -z); };
   const MK = Object.fromEntries(['brow', 'nose', 'chin', ...['earTip', 'earIn', 'earOut', 'eye', 'lid', 'low', 'side', 'tear', 'cheek', 'neck', 'chest', 'thigh', 'paw'].flatMap(k => [k + 'L', k + 'R'])].map(k => [k, new T.Vector3()]));
   let mewT = 0, yaw = 0, phase = 0, idle = 0, blink = 2, land = 0, lk = 0, first = true, first2 = true, flick = 0;
   const api = {
     root, head, body, yawOff: 0,
-    wear(g) { wear.clear(); scarf.clear(); if (g) dress(g, wear, scarf); },
+    wear(g) { wear.clear(); scarf.clear(); outfit(g); }, twitch() { flick = 1.6; }, snap() { first = first2 = true; },
     meow(n = 1) { mewT = n * 0.36; },
     marks() { // the same spots that are marked on her photograph, in the world. She has to be sitting
       root.updateWorldMatrix(true, true); const put = (k, o, x, y, z) => o.localToWorld(MK[k].set(x, y, z)), rib = (k, z, x, y) => { spine(z); body.localToWorld(MK[k].copy(bC).addScaledVector(bR, x).addScaledVector(bU, y)); };
@@ -123,7 +130,9 @@ export function makeEmmy(gear) {
       const set = (a, b, c, d, e2, f2, g2, h) => { q[0][0] = a; q[0][1] = b; q[1][0] = c; q[1][1] = d; q[2][0] = e2; q[2][1] = f2; q[3][0] = g2; q[3][1] = h; };
       let arch = 0.04, st = 1, tw = 0, pitch = 0, y = 0, hy = 0, hp = 0, hr = 0, er = 0, lift = 0.75, curl = 0.25, wag = 0.35, roll = 0, face3 = 0.5;
       const wash = s.lick && s.on && sp < 0.8 && s.mode === 'play', sit = s.mode === 'sit' || idle > 1.4 || wash; let lap = s.lick ? 1 : 0;
-      if (s.mode === 'tumble') { const w = Math.sin(t * 26); set(-1.3 + w * 0.5, 0.2, -1.3 - w * 0.5, 0.2, 1.2 - w * 0.5, -0.2, 1.2 + w * 0.5, -0.2); er = 0.7; lift = 1.5; wag = 1.6; pup = 1.6; hp = -0.3; k = 20; arch = Math.sin(t * 13) * 0.9; tw = Math.sin(t * 17) * 1.4; }
+      const nap = s.mode === 'nap' ? s.nap : null; // out cold: the whole pose comes from nap.js
+      if (nap) { set(...nap.legs.flatMap(l => [l[0], l[1]])); y = nap.h - 0.5; pitch = nap.pitch || 0; roll = nap.roll; arch = nap.arch || 0; st = nap.st || 1; tw = nap.tw || 0; er = nap.ear || 0; e = 0.03; k = 5; }
+      else if (s.mode === 'tumble') { const w = Math.sin(t * 26); set(-1.3 + w * 0.5, 0.2, -1.3 - w * 0.5, 0.2, 1.2 - w * 0.5, -0.2, 1.2 + w * 0.5, -0.2); er = 0.7; lift = 1.5; wag = 1.6; pup = 1.6; hp = -0.3; k = 20; arch = Math.sin(t * 13) * 0.9; tw = Math.sin(t * 17) * 1.4; }
       else if (s.hang >= 0) { // two paws on the bark, the rest of her is a scarf; then she curls up and over
         const e2 = s.hang, m = Math.sin(e2 * Math.PI), w = Math.sin(t * 22) * (1 - e2); pitch = lerp(-1.42, -0.05, e2); y = lerp(-0.4, 0, e2); st = lerp(1.32, 1.02, e2); arch = m * 1.5; set(lerp(-1.5, -0.1, e2), 0.15 - m * 1.3, lerp(-1.62, 0.1, e2), 0.15 - m * 1.3, lerp(0.35, -0.5, e2) + w * 0.6, 0.5 + m, lerp(0.35, -0.5, e2) - w * 0.6, 0.5 + m); er = 0.35; lift = 0.5; wag = 1; pup = 1.5; hp = lerp(0.5, 0, e2); k = 24; face3 = 0.75; }
       else if (s.ooze) { pitch = 1.15; st = 1.34; arch = 0.25; set(-1.45, 0.1, -1.25, 0.1, 1.35, 0.1, 1.15, 0.1); er = -0.4; lift = 0.15; curl = 0.02; hp = -0.5; k = 20; }
@@ -165,20 +174,23 @@ export function makeEmmy(gear) {
       if (Math.random() < dt * 0.35) flick = 1; flick = Math.max(0, flick - dt * 5);
       body.position.y = .50 * sq + P.y; body.rotation.set(P.pitch, 0, P.roll); body.scale.set(1 + (1 - sq) * 0.4, sq, 1 + (1 - sq) * 0.4);
       if (sit) body.position.y = .502 + P.y;
+      body.position.x = nap ? nap.at[0] : 0; body.position.z = nap ? nap.at[1] : 0; if (nap) body.scale.set(1 + s.breath * 0.022, 1 + s.breath * 0.034, 1);
+      eyes.forEach((o, i) => { o.visible = !nap; lids[i].visible = !!nap; }); if (nap) tongue.visible = !!nap.blep; if (nap?.blep) { tongue.position.set(0.012, -0.156, 0.296); tongue.rotation.x = 0.35; }
       // weave: ask the tree how far each part of her must lean, then run one smooth curve through the answers
       const near = 1 - Math.exp(-dt * 24), out = Math.sin((s.th || 0) - yaw), along = Math.cos((s.th || 0) - yaw - Math.PI / 2) * -1; let mean = 0;
       for (let i = 0; i < 4; i++) { const z = STN[i] * 1.3 * P.st, v = s.hang >= 0 ? 0.4 * (1 - s.hang) : s.mode === 'play' && s.lane ? s.lane(along * z * Math.cos(P.pitch), 0.61 + P.y * 1.3 - z * Math.sin(P.pitch)) : 0; lanes[i] = lerp(lanes[i], v, first2 ? 1 : near); mean += lanes[i] / 4; } first2 = false;
-      const shift = mean * P.air; V4.set(...lanes.map(v => (v - shift) * out / 1.3)).applyMatrix4(VINV); V4.z += P.sw; uX.value.copy(V4); uY.value.set(P.arch, P.st, P.tw + (lanes[3] - lanes[0]) * out * 1.1, 0);
+      const shift = mean * P.air; V4.set(...lanes.map(v => (v - shift) * out / 1.3)).applyMatrix4(VINV); V4.z += P.sw + (nap?.side || 0); uX.value.copy(V4); uY.value.set(P.arch, P.st, P.tw + (lanes[3] - lanes[0]) * out * 1.1, nap?.coil || 0);
       root.position.x += Math.sin(s.th || 0) * shift; root.position.z += Math.cos(s.th || 0) * shift;
       for (let i = 0; i < 4; i++) { const L = legs[i], o = i % 2 ? 1 : -1; spine(L.z); L.j.quaternion.copy(bQ); L.j.position.copy(bC).addScaledVector(bR, L.x*(sit&&i>=2?1.4:1)).addScaledVector(bU, L.y);
         L.hip.rotation.x = lerp(L.hip.rotation.x, q[i][0], d); L.knee.rotation.x = lerp(L.knee.rotation.x, q[i][1], d);
-        const foot = s.wood && !sit ? Math.asin(clamp((o * 0.045 - L.j.position.x) / 0.43, -0.9, 0.9)) : o * (s.mode === 'tumble' || s.glide ? 0.5 : 0.03); L.hip.rotation.z = lerp(L.hip.rotation.z, foot, d); }
+        const foot = nap ? o * nap.legs[i][2] : s.wood && !sit ? Math.asin(clamp((o * 0.045 - L.j.position.x) / 0.43, -0.9, 0.9)) : o * (s.mode === 'tumble' || s.glide ? 0.5 : 0.03); L.hip.rotation.z = lerp(L.hip.rotation.z, foot, d); }
       hang(collar, 0.42); hang(scarf, 0.42); spine(0.5); head.position.copy(bC).addScaledVector(bU, 0.2); hQ.identity().slerp(bQ, 0.5); head.quaternion.copy(hQ).multiply(bQ.setFromEuler(hE.set(P.hp, P.hy, P.hr)));
+      if (nap) { bQ.copy(body.quaternion).invert(); head.position.fromArray(nap.head).sub(body.position).applyQuaternion(bQ); head.quaternion.setFromEuler(nE.set(nap.face[1], nap.face[0], nap.face[2], 'YXZ')).premultiply(bQ); } // her head goes where the pose says, on the cushion
       ears.forEach((o, i) => { const z = i ? 1 : -1; o.rotation.set(-0.08 - Math.min(0, P.ear) * -0.9, z * 0.22, -z * (0.33 + Math.max(0, P.ear) * 0.75 + (i ? flick * 0.3 : 0))); });
       eyes.forEach((o,i)=>{o.scale.y=(s.wink && !i?.07:P.eye)*.98;});
       pupils.forEach(o=>o.scale.set(Math.min(1.1,P.pup*.73),Math.min(1.14,P.pup*1.01),1));
       // which way she points: sideways, but always cheating a little towards the audience
-      const goal = s.heading ?? (s.th || 0) + (s.studio ? 0 : s.mode === 'sit' ? (s.turn ?? 0.35) : A && s.hang < 0 ? F * Math.PI / 2 + (Math.abs(off) < 2 ? clamp(off, -1, 1) * (run > 0.1 ? 0.15 : !s.on ? 0.4 : s.wood ? 0.5 : 1) : 0) : F * (Math.PI / 2 - face3)); let dy = goal - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); yaw += dy * (1 - Math.exp(-dt * 12)); P.sw = lerp(P.sw, s.mode === 'play' ? clamp(dy, -1.6, 1.6) * 0.75 : 0, near); if (Math.abs(dy) > 3.2 || !isFinite(yaw)) yaw = goal; root.rotation.set(0,yaw+api.yawOff,0);
+      const goal = s.heading ?? (s.th || 0) + (s.studio ? 0 : s.mode === 'sit' ? (s.turn ?? 0.35) : A && s.hang < 0 ? F * Math.PI / 2 + (Math.abs(off) < 2 ? clamp(off, -1, 1) * (run > 0.1 ? 0.15 : !s.on ? 0.4 : s.wood ? 0.5 : 1) : 0) : F * (Math.PI / 2 - face3)); let dy = goal - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); yaw += dy * (nap ? 1 : 1 - Math.exp(-dt * 12)); P.sw = lerp(P.sw, s.mode === 'play' ? clamp(dy, -1.6, 1.6) * 0.75 : 0, near); if (Math.abs(dy) > 3.2 || !isFinite(yaw)) yaw = goal; root.rotation.set(0,yaw+api.yawOff,0);
       if (s.mode === 'tumble') { flip.rotation.x += dt * 7; flip.rotation.z += dt * 3.1; } else { flip.rotation.z = 0; flip.rotation.x = s.flip > 0 ? -(1 - s.flip) * Math.PI * 2 : 0; }
       flip.position.y = s.mode === 'tumble' || s.flip > 0 ? 0.45 : 0; body.position.y -= flip.position.y;
       // tail
@@ -190,6 +202,7 @@ export function makeEmmy(gear) {
           a = Math.PI+P.pitch-.065-.12*Math.sin(tt*6);
           b = .77+tt*2.65+.07*Math.sin(t*1.8+tt*3);
         }
+        if (nap) { const [a0, a1, b0, b1] = nap.tail; a = a0 + a1 * tt; b = b0 * (1 - tt) ** 3 + b1 * tt + Math.sin(t * 0.9) * Math.sin(t * 0.37) * 0.35 * tt ** 3; } // only the tip is still thinking about something
         const dx = Math.sin(b), dz = Math.cos(a) * Math.cos(b), dyy = Math.sin(a) * Math.cos(b); const r = (.071+.002*Math.sin(n*14.1)) * (1 - tt * .54) * (n === TN - 1 ? 0.35 : 1) + 0.004;
         if (n) { px += dx * L; py += dyy * L; pz += dz * L; }
         const uy = -Math.cos(a), uz = Math.sin(a), cb=Math.cos(b);
@@ -198,7 +211,7 @@ export function makeEmmy(gear) {
       }
       tg.attributes.position.needsUpdate = tg.attributes.normal.needsUpdate = true;
     },
-    dispose() { root.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); }); bm.dispose(); hm.dispose(); basic.dispose(); },
+    dispose() { strip?.(); root.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); }); bm.dispose(); hm.dispose(); basic.dispose(); },
   };
   return api;
 }

@@ -18,7 +18,7 @@ export function makePov({ canvas, $, audio, world, touchy }) {
     fresh(sim) { aimTime=0; once=false; tap=null; mx=my=0; ammo = CLIP; lick = 0; cool = 0; held = false; L.quiet = 9; this.face(sim); },
     face(sim) { mx=my=aimTime=L.ax=L.ay=0; L.quiet=9;
       if(sim.roaming) {
-        L.yaw=sim.arena.yaw; L.pitch=-.38; F.lift=0; L.roll=L.dip=L.dipV=0; F.fresh=true;
+        L.yaw=sim.arena.yaw; L.pitch=sim.arena.gym?-.26:-.38; F.lift=0; L.roll=L.dip=L.dipV=0; F.fresh=true;
         return;
       }
       const n = sim.next, s = Math.sign(sim.dx(n.th, n.y)) || 1; L.yaw = s * (HALF + 0.34); L.pitch = .16; L.roll = 0; L.dip = L.dipV = 0; F.fresh = true; },
@@ -36,7 +36,12 @@ export function makePov({ canvas, $, audio, world, touchy }) {
     },
     // looks where she is going when nobody is steering her head
     drift(dt, sim, moving, back) {
-      L.quiet += dt; aimTime=Math.max(0,aimTime-dt); if (locked || sim.roaming || this.aiming || L.quiet < .7) return; /* a captured mouse is the player's to aim */ const c = sim.cat, n = sim.next;
+      L.quiet += dt; aimTime=Math.max(0,aimTime-dt);
+      if (sim.roaming && sim.arena.gym && !locked && L.quiet > .6 && moving) { // practice: fall in behind her, slowest when she runs straight at the camera
+        const d = wrap(sim.arena.yaw - L.yaw); L.yaw = wrap(L.yaw + Math.sin(d) * Math.min(1, dt * (touchy() ? 1.7 : 1.1)));
+        L.pitch += (-.26 - L.pitch) * (1 - Math.exp(-dt * .8)); return;
+      }
+      if (locked || sim.roaming || this.aiming || L.quiet < .7) return; /* a captured mouse is the player's to aim */ const c = sim.cat, n = sim.next;
       const up = n === sim.crown && c.pad === n ? sim.H + 2.7 - c.y - 1 : n.y - c.y - 0.3, d = n.ring ? 2 : Math.abs(sim.dx(n.th, n.y)), s = Math.abs(c.vx) > 1.5 ? Math.sign(c.vx) : Math.sign(Math.sin(L.yaw)) || 1, side = n.ring || d < n.w * 0.7 ? s : Math.sign(sim.dx(n.th, n.y)), k = 1 - Math.exp(-dt * (moving || !c.pad ? 2.4 : 1.1));
       // Never rotate the input axis underneath a held forward/backward key.
       const sign = moving || back || !c.pad ? Math.sign(Math.sin(L.yaw))||1 : side;
@@ -69,7 +74,7 @@ export function makePov({ canvas, $, audio, world, touchy }) {
       L.dipV += (-L.dip * 170 - L.dipV * 17) * dt; L.dip += L.dipV * dt; L.kick = Math.max(0, L.kick - dt * 5);
       if(sim.roaming) {
         const a=sim.arena, yaw=L.yaw;
-        const dist=(this.aiming?4.6:tall?7:6.1);
+        const dist=(this.aiming?4.6:tall?7:6.1)+(a.gym?1.1:0);
         F.y=F.fresh?y:lerp(F.y,y,1-Math.exp(-dt*12)); F.fresh=false;
         const x=Math.sin(th)*r,z=Math.cos(th)*r, h=F.y+1.33+L.dip*.4;
         const lift=a.clearance(x,z,F.y,yaw,dist);
@@ -79,7 +84,7 @@ export function makePov({ canvas, $, audio, world, touchy }) {
         const limit=a.id==='home'?26.15:a.id==='paris'?36:Infinity;
         const clip=(p,d)=>d===0?1:(limit-Math.sign(d)*p)/Math.abs(d);
         const f=clamp(Math.min(clip(x,dx),clip(z,dz)),.01,1);
-        main.position.set(x+dx*f,Math.max(.65,h-dist*Math.sin(pitch)+(1-f)*4),z+dz*f);
+        main.position.set(x+dx*f,Math.min(a.gym?29.2:Infinity,Math.max(.65,h-dist*Math.sin(pitch)+(1-f)*4)),z+dz*f);
         main.lookAt(x,h,z);
         main.rotateX(L.kick*.012);
         see.inside=clamp((sim.R(main.position.y)+.7-Math.hypot(main.position.x,main.position.z)),0,1);

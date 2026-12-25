@@ -63,7 +63,7 @@ export function makeSpectacle(s,tree,place,low) {
     }
     if(kind==='parcel') parcel(g,s.def.pal.balls[i%s.def.pal.balls.length]);
     const m=floor(g,floorMaterial);
-    const angle=TAU*(i+.42)/18;
+    const angle=TAU*(i+.42)/18+(id==='home'&&i===2?.28:0); // at home this stool would stand inside the cardboard box
     put(m,angle,0,s.R(0)+4.1+(i%3)*1.55);
     const pad=kind!=='spectator' && s.arena.pad(kind==='stool'?'Stool':'Parcel',
       m.position.x,m.position.z,kind==='stool'?1.17:1,kind==='stool'?1.7:1.3,kind==='stool'?1.7:1.3,angle);

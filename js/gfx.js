@@ -65,12 +65,14 @@ export class Geo {
 
 // see-through: a hole through the tree, from the camera to Emmy, made of tiny dots (no blending, so it costs next to nothing)
 export const see = { value: new T.Vector4(0, 0, -1, -1), inside: 0 };
+// which way is up from the camera, and how far down her feet are: whatever she stands on stays solid
+export const feetAt = { value: new T.Vector4(0, 1, 0, 99) };
 const SEE = full => `
   if (uSee.w > -0.5) { float sz = vViewPosition.z, se = -uSee.z; if (sz < se - 0.32) {
-    float sd = length(vViewPosition.xy / -max(sz, 0.01) - uSee.xy / se) * se, sa = max(1.0 - smoothstep(0.66, 1.27, sd), max(1.0 - smoothstep(0.7, 1.7, sz), ${full?'uSee.w':'0.0'})) * smoothstep(0.32, 0.6, se - sz);
+    float sd = length(vViewPosition.xy / -max(sz, 0.01) - uSee.xy / se) * se, sa = max(1.0 - smoothstep(0.66, 1.27, sd), max(1.0 - smoothstep(0.7, 1.7, sz), ${full?'uSee.w':'0.0'})) * smoothstep(0.32, 0.6, se - sz)${full?'':' * smoothstep(0.1, 0.35, uFeet.w - dot(vViewPosition, uFeet.xyz))'};
     if (sa > 0.02 && sa * 1.04 > fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard; } }
 `;
-export const thin = (s, full=true) => { s.uniforms.uSee = see; s.fragmentShader = 'uniform vec4 uSee;\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + SEE(full)); };
+export const thin = (s, full=true) => { s.uniforms.uSee = see; if (!full) s.uniforms.uFeet = feetAt; s.fragmentShader = 'uniform vec4 uSee;\n' + (full ? '' : 'uniform vec4 uFeet;\n') + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + SEE(full)); };
 export const thinned = m => { const c = m.clone(); c.onBeforeCompile = thin; c.customProgramCacheKey = () => 'thin'; return c; };
 
 export const lit = new T.MeshLambertMaterial({ vertexColors: true });

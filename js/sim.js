@@ -220,7 +220,7 @@ export class Sim {
 
   get canExplore() {
     const c=this.cat;
-    return c.state==='play' && (this.roaming || (c.pad && c.y<7 && !this.shortcut));
+    return !this.def.gym && c.state==='play' && (this.roaming || (c.pad && c.y<7 && !this.shortcut));
   }
   explore() {
     if(!this.canExplore) return;
