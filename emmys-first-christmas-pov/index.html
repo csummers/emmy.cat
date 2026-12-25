@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Emmy Loves Christmas!</title>
+<meta name="claude:search" content="Emmy Loves Christmas!, a 3D over-the-shoulder shooter and platformer starring Emmy, a six-month-old grey tabby kitten. A real photo of her morphs into the 3D cat, who climbs and weaves up the branches of ten famous Christmas trees, coughs hairballs at ornaments, pigeons and nutcrackers, meows insistently, and leaps for the star at the top. Festive and funny, with carols, an advent calendar level menu, and mouse, keyboard, touch and gamepad controls.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#12382c">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&family=Mountains+of+Christmas:wght@700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+<link rel="preload" as="image" href="img/emmy.jpg" crossorigin>
+</head>
+<body>
+<canvas id="view" aria-label="Emmy the kitten, about to climb a Christmas tree"></canvas>
+<div id="frost" aria-hidden="true"></div>
+<div id="pops" aria-hidden="true"></div>
+
+<div id="hud" hidden>
+  <div class="left"><div id="tries" aria-label="Tries left"></div><div id="climb"><i id="climbFill"></i><b id="climbCat"></b><svg viewBox="0 0 24 24"><use href="#i-star"/></svg></div></div>
+  <div class="mid"><p id="say" role="status"></p></div>
+  <div class="right"><div id="score">0</div><div id="count"><svg viewBox="0 0 24 24"><use href="#i-ball"/></svg><span id="countText">0%</span><span class="bar"><i id="countFill"></i><u></u></span></div><button id="pauseBtn" aria-label="Pause"><svg viewBox="0 0 24 24"><use href="#i-pause"/></svg></button></div>
+  <div id="combo"><b></b><span></span></div>
+</div>
+<div id="sight" hidden aria-hidden="true"><div id="aim"><i></i></div><div id="guide" hidden><b></b><svg viewBox="0 0 24 24"><use href="#i-paw"/></svg></div><div id="threat" hidden><b></b><strong>!</strong></div><div id="ammo"><i></i><i></i><i></i><i></i><i></i><i></i><span>Grooming…</span></div></div>
+<div id="touch" hidden><div id="stick"><i></i></div><button id="slipBtn" aria-label="Slip down"><svg viewBox="0 0 24 24" style="transform:rotate(180deg)"><use href="#i-up"/></svg></button><button id="swatBtn" aria-label="Cough a hairball"><svg viewBox="0 0 24 24"><use href="#i-hair"/></svg><span>Hack!</span></button><button id="jumpBtn" aria-label="Jump"><svg viewBox="0 0 24 24"><use href="#i-up"/></svg><span>Jump</span></button></div>
+<div id="iris" aria-hidden="true"></div>
+
+<main id="ui">
+  <section id="title" class="screen show">
+    <h1><span>Emmy</span> <span>Loves</span> <span>Christmas!</span></h1>
+    <p class="lede">Ten famous trees. One very small tabby, loaded with hairballs.</p>
+    <div class="row"><button id="playBtn" class="big" disabled><span id="loadText">Untangling the lights…</span></button></div>
+    <p class="fine" id="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move <kbd>Mouse</kbd> look <kbd>Space</kbd> jump, again in the air, hold to float <kbd>Click</kbd> hairball <kbd>Right-click</kbd> swat <kbd>C</kbd> slip down</p>
+    <p class="fine" id="keysT" hidden>Left thumb moves, right thumb looks. Tap anything to cough at it.</p>
+  </section>
+  <section id="map" class="screen"><div class="cal"><header><h2>Emmy’s advent calendar</h2><button class="x" id="mapBack">Back</button></header><div id="doors"></div><footer><span id="total"></span><button id="skip" class="link">Open every door</button></footer></div></section>
+  <section id="card" class="screen"><article class="post"><div class="stamp"><svg viewBox="0 0 48 48" id="cardIcon"></svg></div><p class="where" id="cardPlace"></p><h2 id="cardName"></h2><p id="cardIntro"></p><p class="tip"><b>Know before you climb.</b> <span id="cardTrick"></span></p><button id="goBtn" class="big">Climb it</button></article></section>
+  <section id="pause" class="screen"><article class="post small"><h2>Paws</h2><p id="pauseTip"></p><div class="col"><button id="resume" class="big">Keep climbing</button><button id="restart">Start this tree again</button><button id="mute">Sound: on</button><button id="quit">Back to the calendar</button></div></article></section>
+  <section id="report" class="screen"><article class="paper"><header><p id="rOrg"></p><h2 id="rHead">Incident report</h2></header><div id="rPaws"></div><dl id="rList"></dl><p id="rNote"></p><div class="row"><button id="rNext" class="big">Next tree</button><button id="rAgain">Climb again</button><button id="rMap">Calendar</button></div></article></section>
+  <section id="end" class="screen"><article class="post"><h2>Merry 1st Christmas, Emmy!</h2><p>Ten trees. Ten stars. Zero regrets. Santa checked the list, sighed, and left the biggest present in the world.</p><p>Emmy opened it, ignored what was inside, and sat in the box.</p><p id="endScore"></p><p class="fine">No ornaments were harmed in the making of this game. That is a lie. All the mice were released, slightly offended.</p><div class="row"><button id="endMap" class="big">Do it all again</button></div></article></section>
+</main>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-paw" viewBox="0 0 24 24"><ellipse cx="12" cy="16" rx="5.4" ry="4.6"/><ellipse cx="5" cy="10.8" rx="2.1" ry="2.9" transform="rotate(-24 5 10.8)"/><ellipse cx="9.3" cy="6.6" rx="2.1" ry="3"/><ellipse cx="14.7" cy="6.6" rx="2.1" ry="3"/><ellipse cx="19" cy="10.8" rx="2.1" ry="2.9" transform="rotate(24 19 10.8)"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path d="M12 1.8l3 6.7 7.3 .8-5.5 4.9 1.6 7.2L12 17.7l-6.4 3.7 1.6-7.2L1.7 9.3 9 8.5z"/></symbol>
+<symbol id="i-ball" viewBox="0 0 24 24"><circle cx="12" cy="14.5" r="7.8"/><rect x="9.6" y="3.5" width="4.8" height="4" rx="1"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="1.6"/><rect x="14" y="4" width="5" height="16" rx="1.6"/></symbol>
+<symbol id="i-up" viewBox="0 0 24 24"><path d="M12 3l8.5 9.5h-5V21h-7v-8.5h-5z"/></symbol>
+<symbol id="i-hair" viewBox="0 0 24 24"><path d="M12 5.2l1.4-3 .9 3.3 2.7-2-.4 3.300 3.300-.5-1.900 2.800 3.300 1-3 1.500 2.300 2.500-3.400.1.900 3.300-3-1.500-.5 3.400-2.100-2.700-1.900 2.800-.7-3.300-3 1.600.7-3.400-3.400.1 2.200-2.500L3 11.200l3.200-1.100L4.300 7.200l3.400.4-.5-3.400 2.800 2z"/></symbol>
+<symbol id="i-cat" viewBox="0 0 24 24"><path d="M3 2.2l5.6 5.3a11 11 0 0 1 6.8 0L21 2.2l-.7 10.6a8.4 8.4 0 0 1-16.6 0z"/></symbol>
+<symbol id="i-pickle" viewBox="0 0 24 24"><path d="M15.5 2.5c4 1 5.5 5.5 3.5 10S12 22 8 21.3 3.5 16 5.5 11 11.5 1.5 15.5 2.5z"/></symbol>
+</defs></svg>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
