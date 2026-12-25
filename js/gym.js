@@ -32,7 +32,7 @@ const on=(name,cheer)=>({at:name,cheer,done:r=>r.p.name===name});
 const far=ft=>({cheer:'Over '+ft+' ft!',done:r=>r.far*FEET>=ft});
 const row=n=>({cheer:n+' in a row!',done:r=>r.row>=n});
 export const DRILLS=[
-  {id:'stool',text:'Hop onto a footstool',tip:['Space jumps. WASD runs.','Left thumb runs. Tap Jump.'],...on('Footstool','Warmed up!')},
+  {id:'stool',text:'Hop onto a footstool',tip:['WASD or arrows run. Space jumps.','Left thumb runs. Tap Jump.'],...on('Footstool','Warmed up!')},
   {id:'sofa',text:'Climb to the top of the sofa',tip:['Press Space again in the air to jump higher.','Tap Jump again in the air to go higher.'],...on('Sofa back','Top of the sofa!')},
   {id:'far5',text:'Jump 5 ft, furniture to furniture',tip:['Jump twice, then hold Space to glide.','Jump twice, then hold Jump to glide.'],...far(5)},
   {id:'books',text:'Get on top of the bookshelf',tip:['The wall shelves by the sofa are stairs, if you are a cat.'],...on('Bookshelf','Top of the bookshelf!')},

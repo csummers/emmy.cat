@@ -198,11 +198,11 @@ function hud(reset) {
   $('slipBtn').setAttribute('aria-label',sim.roaming&&a.ice?'Brake':'Slip down');
   if(sim.roaming) set('snacks','t',a.found+' / 3 fish');
   const roamCue = a.age<6 ? a.ice ? (touchy?'Slide • Tap ↓ to brake':'Slide • C to brake') :
-    (touchy?'Steer with the stick • Tap Jump twice':'WASD to run • Space twice to jump higher') :
+    (touchy?'Steer with the stick • Tap Jump twice':'WASD or arrows to run • Space twice to jump higher') :
     c.pad?.name && c.pad!==a.floor ? c.pad.name : c.r<a.inner+1 ? 'Jump toward the tree to climb' : '';
   const cue = c.state!=='play'?'':c.charge ? 'Pounce '+Math.round(c.charge*100)+'% • Release!' : c.reverse>0?'Gravity reversed!' :
     sim.roaming ? roamCue :
-    sim.time<5 && !level && !sim.prog ? (touchy?'Push up and tap Jump':'W + Space to climb') :
+    sim.time<5 && !level && !sim.prog ? (touchy?'Push up and tap Jump':'W or ↑ + Space to climb') :
     sim.time<12 && !level && sim.prog===1 ? (touchy?'Tap Jump again in the air':'Jump again in the air') :
     c.pad===sim.crown?'Jump for the star!':'';
   set('hint','t',cue);

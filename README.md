@@ -16,7 +16,7 @@ Emmy is a very small tabby, loaded with hairballs. Help her climb ten famous Chr
 
 | | Keyboard and mouse | Touch |
 | --- | --- | --- |
-| Move | WASD | Left thumb |
+| Move | WASD or the arrow keys (left and right arrows turn her) | Left thumb |
 | Look | Mouse | Right thumb |
 | Jump | Space, twice to go higher | Jump, twice to go higher |
 | Big pounce | Hold V, then let go | Hold Pounce, then let go |
