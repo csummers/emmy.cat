@@ -115,7 +115,7 @@ export function makeEmmy(gear) {
   let mewT = 0, yaw = 0, phase = 0, idle = 0, blink = 2, land = 0, lk = 0, first = true, first2 = true, flick = 0;
   const api = {
     root, head, body, yawOff: 0,
-    wear(g) { wear.clear(); scarf.clear(); outfit(g); }, twitch() { flick = 1.6; }, snap() { first = first2 = true; },
+    wear(g) { for (const m of [...wear.children, ...scarf.children]) { m.removeFromParent(); m.geometry.dispose(); } outfit(g); }, twitch() { flick = 1.6; }, snap() { first = first2 = true; },
     meow(n = 1) { mewT = n * 0.36; },
     marks() { // the same spots that are marked on her photograph, in the world. She has to be sitting
       root.updateWorldMatrix(true, true); const put = (k, o, x, y, z) => o.localToWorld(MK[k].set(x, y, z)), rib = (k, z, x, y) => { spine(z); body.localToWorld(MK[k].copy(bC).addScaledVector(bR, x).addScaledVector(bU, y)); };

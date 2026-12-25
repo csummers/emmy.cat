@@ -1,6 +1,6 @@
 import { makeSpectacle } from './spectacle.js';
 import { stories } from './mischief.js';
-import { album, result, completed, postcard } from './collection.js';
+import { album, result, completed, postcard, WARDROBE } from './collection.js';
 // Emmy Loves Christmas!: loop, camera, input, menus. The shooter parts live in pov.js.
 import { T, clock, px, roomMap, dispose, rgb, see, feetAt } from './gfx.js';
 import { Sim, PHY, TYPES, clamp, lerp, wrap, TAU } from './sim.js';
@@ -16,6 +16,8 @@ import { makePhoto } from './photo.js';
 import { makeNap } from './nap.js';
 import { Practice, DRILLS, feet, FEET } from './gym.js';
 import { makeGym } from './gymroom.js';
+import { makeCloset } from './closet.js';
+import { offerInstall } from './install.js';
 
 const $ = id => document.getElementById(id), pick = a => a[Math.floor(Math.random() * a.length)], fmt = n => Math.round(n).toLocaleString('en-US');
 const icon = n => `<svg viewBox="0 0 24 24"><use href="#i-${n}"/></svg>`;
@@ -100,7 +102,7 @@ $('skip').onclick = () => { save.open = LEVELS.length; keep(); audio.fx('door');
 function brief(i) { show('none'); $('iris').className = ''; load(i); go('card'); $('cardPlace').textContent = `Tree ${i + 1} of 10, ${def.place}`; $('cardName').textContent = def.name; $('cardIntro').textContent = def.intro; $('cardTrick').textContent = (i===0?'Follow the gold paw. Move forward and jump through the lit branches. ':'')+stories[def.id][0];
   $('goals').innerHTML=badges();
   $('souvenirTip').textContent=(sim.maximum?'Maximum Mayhem • ':'')+(save.items[def.id]?'Collected ':'Find the ')+def.item;
-  $('exploreBtn').textContent=sim.arena.ice?'Skate':'Explore';
+  $('exploreBtn').textContent=sim.arena.ice?'Skate':'Explore'; wearing();
   $('goBtn').textContent=sim.maximum?'Cause mayhem':'Climb it'; $('cardIcon').innerHTML = ICONS[def.id]; show('card'); audio.play(def.song); audio.duck(0.75); $('goBtn').focus({ preventScroll: true }); }
 function begin() { pov.lock(); swoopQ.copy(camera.quaternion); sim.idle = false; audio.start(); mew(1); audio.duck(1); go('swoop'); show(null); hud(true); say(coach ? (coach.complete ? 'Coach Vac: “The champ is back.”' : 'Coach Vac: “Stretch first. Good. Now jump.”') : sim.roaming?'Find three golden fish!':`${def.name}. Up you go.`, 1); swoop0.copy(camera.position); }
 const swoop0 = new T.Vector3(), swoopQ = new T.Quaternion();
@@ -116,7 +118,7 @@ function toggleExplore() {
   }
 }
 function retry() { const roaming=sim.roaming; pov.lock(); swoopQ.copy(camera.quaternion); $('iris').className = ''; load(level); if(roaming && mode==='pause') toggleExplore(); sim.idle = false; go('swoop'); show(null); hud(true); swoop0.copy(camera.position); audio.play(def.song); audio.duck(1); audio.tempo(1); }
-function pause() { if (mode !== 'play' && mode !== 'swoop') return; if(sim.cat.state==='star') return; go('pause'); pov.free(); show('pause'); $('restart').textContent = coach ? 'Back to the mat' : 'Start this tree again'; $('quit').textContent = coach ? 'Back to the title' : 'Back to Tree Tour'; $('help').hidden = !!coach;
+function pause() { if (mode !== 'play' && mode !== 'swoop') return; if(sim.cat.state==='star') return; go('pause'); pov.free(); show('pause'); $('restart').textContent = coach ? 'Back to the mat' : 'Start this tree again'; $('quit').textContent = coach ? 'Back to the title' : 'Back to Tree Tour'; $('help').hidden = !!coach; $('help').classList.toggle('thumbs', touchy);
   $('resume').textContent=coach?'Keep practicing':sim.roaming?(sim.arena.ice?'Keep skating':'Keep exploring'):'Keep climbing';
   $('pauseTip').textContent=coach?practiceTip():sim.roaming?'Collect three golden fish. Jump toward the trunk or use Back to tree to climb.':pick(TIPS); audio.duck(0.3); clearKeys(); $('resume').focus({ preventScroll: true }); }
 const practiceTip = () => (touchy ? 'Tap Jump twice, then hold it to glide. Hold Pounce and let go for the biggest jump.' : 'Press Space twice, then hold it to glide. Hold V and let go for the biggest jump. R takes you back to your last jump.');
@@ -124,6 +126,7 @@ function resume() { pov.lock(); go('play'); show(null); audio.duck(1); canvas.fo
 function finish(won) {
   pov.free();
   const s = sim, old = s.maximum ? {score:save.arcade[def.id]||0} : save.best[def.id], bonus = won ? Math.max(0, Math.round((def.par * 1.6 - (s.time-s.exploreTime)) * 20)) + s.tries * 400 : 0, score = s.score + bonus, last = level === LEVELS.length - 1;
+  $('rTry').hidden=!won||s.maximum||!!old; // a brand new outfit can go on right away
   $('rBonus').textContent=result(s,save,score,won);
   if(won) save.open=Math.max(save.open,Math.min(LEVELS.length,level+2));
   keep();
@@ -131,10 +134,15 @@ function finish(won) {
   $('rOrg').textContent = `Filed by: ${def.org}`; $('rHead').textContent = won ? 'Incident report' : 'Suspect removed'; const P = [[won, 'Star knocked off'], [s.percent >= 50, 'Half the ornaments'], [s.pickle, 'Found the pickle']];
   $('rPaws').innerHTML = P.map(([on, t]) => `<div class="${on && won ? 'on' : ''}">${icon('paw')}${t}</div>`).join('');
   const m = Math.floor(s.time / 60), rows = [['Charge', def.charge], ...(s.arena.found?[['Golden fish',s.arena.found+' of 3']]:[]), ['Ornaments destroyed', `${s.knocked} of ${s.orns.length} (${s.percent}%)`], ['Longest rampage', `${s.bestCombo} in a row`], ['Mice startled', s.mice || 'None. They got lucky.'], ['Hairballs', s.spat ? `${s.hits} on target, ${s.spat - s.hits} on the carpet` : 'None. Suspicious.'], ['Property damage', '$' + fmt(s.damage)], ['Chain reactions',s.cascade],['Collateral incidents',s.collateral],['Time at large', `${m}:${String(Math.floor(s.time % 60)).padStart(2, '0')}`]]; if (won) rows.push(['Speed and style bonus', fmt(bonus)]); rows.push([won && old && score > old.score ? 'Total (new record)' : 'Total', fmt(score)]);
-  $('rList').innerHTML = rows.map(() => '<dt></dt><dd></dd>').join(''); rows.forEach(([a, c], i) => { $('rList').children[i * 2].textContent = a; $('rList').children[i * 2 + 1].textContent = c; });
+  $('rList').innerHTML = rows.map(() => '<dt></dt><dd></dd>').join(''); rows.forEach(([a, c], i) => { const d = $('rList').children, x = d[i * 2], y = d[i * 2 + 1]; x.textContent = a; y.textContent = c; x.className = y.className = c === 0 ? 'nil' : ''; });
   $('rNote').textContent = won ? stories[def.id][1]+' '+def.note : pick(['Three falls. The humans have put a small fence around the tree. Emmy finds this insulting.', 'She was carried off under one arm, like a baguette. She will be back in four minutes.', 'Released on her own recognizance. She recognizes nothing.']);
   $('rNext').textContent = won ? (last ? (completed(save).length===10?'Open the big present':'Tree Tour') : 'Next tree') : 'Try again'; $('rNext').dataset.w = won ? 1 : ''; $('rAgain').hidden = !won; $('rMap').hidden=won && last && completed(save).length<10; show('report'); $('hud').hidden = true; $('rNext').focus({ preventScroll: true });
 }
+// ---------- the closet. It opens over any menu, and closing it goes back to that menu
+let closet = null, opener = null; const wardrobe = () => closet ??= makeCloset({ renderer, $, save, keep, audio, ratio: () => ratio, calm: reduced });
+function dressUp(by, id) { opener = { mode, t: modeT, by }; go('closet'); show('closet'); wardrobe().open(id); $('closetBack').focus({ preventScroll: true }); }
+function dressed() { const o = opener; go(o.mode); modeT = o.t; show(o.mode); emmy.wear(save.gear || def.gear); if (mode === 'card') wearing(); if (save.gear === def.gear) $('rTry').hidden = true; $($(o.by).hidden ? 'rNext' : o.by).focus({ preventScroll: true }); }
+function wearing() { const o = WARDROBE.find(w => w.id === (save.gear || def.gear)); $('cardShot').src = wardrobe().portrait(o.id); $('cardWear').textContent = o.name; }
 const click = (id, fn) => { $(id).onclick = () => { audio.start(); audio.fx('click'); fn(); }; };
 click('exploreBtn',()=>{toggleExplore();begin();});
 $('roamBtn').onclick=()=>{if(mode==='play') toggleExplore();};
@@ -145,6 +153,7 @@ click('rNext', () => { if (!$('rNext').dataset.w) return retry(); if (level===LE
 click('mute', () => { save.mute = !save.mute; audio.mute(save.mute); keep(); label(); }); const label = () => { $('mute').textContent = `Sound: ${save.mute ? 'off' : 'on'}`; }; label();
 
 click('albumBtn',()=>{album(save,keep);go('album');show('album');});
+for (const id of ['dressBtn', 'mapDress', 'albumDress', 'cardOutfit']) click(id, () => leave(() => dressUp(id))); click('rTry', () => dressUp('rTry', def.gear)); click('closetBack', dressed);
 click('albumBack',toMap); click('cardBack',toMap);
 click('photoBtn',()=>{photoAngle=0;photoPose=0;go('studio');show('studio');$('poseBtn').textContent='Pose • Sit';});
 click('leave',()=>{go('pause');show('pause');});
@@ -240,7 +249,7 @@ addEventListener('keydown', e => {
   if(playing && e.code==='Tab'){e.preventDefault();pov.face(sim);}
   if (JUMP.includes(e.code)) { if (mode === 'play') inp.jumpP = true; if (mode === 'swoop') modeT = 9; if (mode === 'win') modeT += 9; } if (coach) { if (e.code === 'KeyR' && mode === 'play') again(); } else { if (SWAT.includes(e.code) && mode === 'play') inp.swatP = true; if (DOWN.includes(e.code) && mode === 'play') inp.downP = true; if (SPIT.includes(e.code) && mode === 'play') pov.fire(true); if (e.code === 'KeyR' && mode === 'play') pov.groom(); }
   if (mode === 'nap') { stir(); if (e.code === 'ArrowRight') nap.skip(); }
-  if (e.code === 'Escape' || e.code === 'KeyP') { if (playing) pause(); else if (mode === 'nap') wake(); else if (mode === 'pause') resume(); else if (mode === 'map') toTitle(); else if (mode === 'card'||mode==='album') toMap(); else if(mode==='studio') $('leave').click(); } if (e.code === 'KeyM') $('mute').click();
+  if (e.code === 'Escape' || e.code === 'KeyP') { if (playing) pause(); else if (mode === 'nap') wake(); else if (mode === 'closet') dressed(); else if (install.open) install.close(); else if (mode === 'pause') resume(); else if (mode === 'map') toTitle(); else if (mode === 'card'||mode==='album') toMap(); else if(mode==='studio') $('leave').click(); } if (e.code === 'KeyM') $('mute').click();
 });
 $('iris').addEventListener('animationend', () => $('iris').classList.remove('open'));
 addEventListener('keyup', e => { K[e.code] = false; if (SPIT.includes(e.code)) pov.fire(false); }); addEventListener('blur', () => { clearKeys(); });
@@ -269,6 +278,7 @@ hold('againBtn', () => { if (mode === 'play') again(); });
 hold('chargeBtn',()=>{tch.charge=true;},()=>{tch.charge=false;});
 hold('jumpBtn', () => { if (mode === 'play') inp.jumpP = true; if (mode === 'swoop') modeT = 9; tch.jump = 'b'; }, () => { if (tch.jump === 'b') tch.jump = false; }); hold('swatBtn', () => { if (mode === 'play') pov.fire(true); }, () => pov.fire(false)); hold('slipBtn', () => { inp.downP = true; });
 let mouse = 0; addEventListener('contextmenu', e => { if (e.target === canvas || e.target.closest?.('#touch')) e.preventDefault(); }); document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); audio.sleep(true); } else { audio.sleep(false); if (mode === 'nap') keepAwake(true); } });
+const install = offerInstall({ $, click, show, coarse });
 let turnV = 0;
 function read(dt) {
   sim.easy = touchy; // a kinder climb for thumbs
@@ -364,6 +374,8 @@ function chase(dt, c, out) { // over the shoulder, on the outside of the tree
   const y = clamp(cam.y, 0, s.H + 3), slope = s.R(Math.min(s.H, y + 2.5)) - s.R(Math.max(0, y - 1)), under = clamp(slope * 1.3 + 0.35, 0, 1), r = s.R(clamp(y, 0, s.H)) + PHY.off, D = r + dist(), h = lerp(portrait ? 4.0 : 3.0, 0.8, under);
   out.set(Math.sin(cam.th) * D, y + h, Math.cos(cam.th) * D); W.set(Math.sin(cam.th) * r * 0.35, y + (portrait ? 1.0 : 1.75) - (fall ? 2.5 : 0), Math.cos(cam.th) * r * 0.35);
 }
+// On a phone held upright she sits in the space the title leaves free: how much of the screen that is, from the top
+let head = 0.3, headFor = ''; const headroom = () => { const k = innerWidth + 'x' + innerHeight + $('installBtn').hidden + $('title').classList.contains('show'); if (k !== headFor) { headFor = k; const y = document.querySelector('h1').getBoundingClientRect().top; if (y > 0) head = clamp(y / innerHeight, 0.16, 0.6); } return head; };
 const eye = { th: 0, y: 0, r: 7 }, Qi = new T.Quaternion(), QF = new T.Quaternion(), Q1 = new T.Quaternion(), P1 = new T.Vector3();
 const fp = () => { const s = sim.cat.state; return (mode === 'play' || mode === 'swoop' || mode === 'pause' || mode === 'over') && (s === 'play' || s === 'tumble' || s === 'over'); };
 const cut0 = new T.Vector3(), cutQ = new T.Quaternion(), M1 = new T.Vector3(); let cutT = 9, behind = false;
@@ -385,7 +397,7 @@ function shoot(dt, t) {
     V.set(W.x+Math.sin(a)*d,W.y+.36,W.z+Math.cos(a)*d);
     V.applyQuaternion(world.quaternion);W.applyQuaternion(world.quaternion);
   }
-  else if (mode === 'title') { const a = 0.32 + Math.sin(t * 0.13) * 0.1, p = sim.main[1], r = sim.R(p.y) + PHY.off, b = p.th + (portrait ? 0.02 : -0.26) + a * 0.12; V.set(Math.sin(b) * (r + (portrait ? 7.6 : 6.2)), p.y + 1.35, Math.cos(b) * (r + (portrait ? 7.6 : 6.2))); W.set(Math.sin(b) * 2, p.y + (portrait ? -0.9 : 0.75), Math.cos(b) * 2); }
+  else if (mode === 'title') { const a = 0.32 + Math.sin(t * 0.13) * 0.1, p = sim.main[1], r = sim.R(p.y) + PHY.off, b = p.th + (portrait ? 0.02 : -0.26) + a * 0.12; V.set(Math.sin(b) * (r + (portrait ? 7.6 : 6.2)), p.y + 1.35, Math.cos(b) * (r + (portrait ? 7.6 : 6.2))); let y = p.y + 0.75; if (portrait) { const up = Math.atan2(p.y + 0.9 - V.y, 7.6) - Math.atan((1 - 1.16 * headroom()) * Math.tan(camera.userData.fov * Math.PI / 360)); y = V.y + Math.tan(up) * (r + 5.6); } W.set(Math.sin(b) * 2, y, Math.cos(b) * 2); }
   else if (mode === 'map'||mode==='album') { const a = t * 0.07; V.set(Math.sin(a) * 22, sim.H * 0.5, Math.cos(a) * 22); W.set(0, sim.H * 0.45, 0); }
   else if (mode === 'card') { // the postcard: tree in the middle, landmark over its shoulder
     const k = ease(Math.min(1, modeT / 7)), a = (def.view || 0) + lerp(1.0, portrait ? 0.3 : 0.5, k) + Math.sin(modeT * 0.15) * 0.05, r = def.inside ? 23 : 25.5, y = lerp(sim.H * 0.5, 8.5, k), side = portrait ? 1.5 : 1; V.set(Math.sin(a) * r, y, Math.cos(a) * r); W.set(Math.cos(a) * side, y + (portrait ? -1.5 : 4.2), -Math.sin(a) * side);
@@ -415,7 +427,8 @@ function shoot(dt, t) {
 const STEP = 1 / 120, pose = {}, lane = (x, y) => sim.lane(x, y); let lastT = 0, frames = 0, spent = 0, calm = 0;
 function frame(now) {
   requestAnimationFrame(frame); const raw = (now - lastT) / 1000; lastT = now; if (!(raw > 0)) return; const dt = Math.min(raw, 0.05); tuneUp(raw); if (!sim) return;
-  read(dt); if (slowT > 0) { slowT -= dt; if (slowT <= 0) slow = 1; } const live = mode === 'play' || mode === 'win', g = mode === 'pause'||mode==='studio' ? 0 : dt; T0 += g; clock.value = T0; modeT += dt; const c = sim.cat;
+  read(dt); if (mode === 'closet') { T0 += dt; clock.value = T0; closet.draw(dt, T0); return; }
+  if (slowT > 0) { slowT -= dt; if (slowT <= 0) slow = 1; } const live = mode === 'play' || mode === 'win', g = mode === 'pause'||mode==='studio' ? 0 : dt; T0 += g; clock.value = T0; modeT += dt; const c = sim.cat;
   if (mode === 'swoop' && modeT > 1.5) go('play'); develop(dt);
   if (mode === 'play' && c.state === 'play' && !sim.roaming) { const idle = c.pad && Math.abs(c.vx) < 0.4 && pov.look.quiet > 1; nag = idle ? nag + dt : 0; if (nag > 4.5) { nag = -2.5; mew(2); if (Math.random() < 0.5) say(pick(NAGS)); } else if ((chat -= dt) < 0) mew(1); } // she is not timid
   if (mode === 'pause') for (const [s, n] of [[2, 1], [7, 2], [14, 3]]) if (modeT >= s && modeT - dt < s) mew(n);
@@ -477,10 +490,10 @@ function tuneUp(raw) {
 }
 
 // small handle for testing, or for the very curious
-const EMMY = window.EMMY = { get photo() { return photo; }, morph, get emmy() { return emmy; }, get sim() { return sim; }, get mode() { return mode; }, get ratio() { return ratio; }, get info() { return renderer.info; }, get camera() { return camera; }, pov, inp, brief, begin, practice, snooze, get nap() { return nap; }, get coach() { return coach; }, load, auto: null, LEVELS, frame(n = 1, ms = 16.7) { for (let i = 0; i < n; i++) { lastT = performance.now() - ms; const q = requestAnimationFrame; window.requestAnimationFrame = () => 0; frame(performance.now()); window.requestAnimationFrame = q; } } };
+const EMMY = window.EMMY = { get photo() { return photo; }, morph, get emmy() { return emmy; }, get sim() { return sim; }, get mode() { return mode; }, get ratio() { return ratio; }, get info() { return renderer.info; }, get camera() { return camera; }, pov, inp, brief, begin, practice, snooze, get nap() { return nap; }, get coach() { return coach; }, get closet() { return closet; }, dressUp, load, auto: null, LEVELS, frame(n = 1, ms = 16.7) { for (let i = 0; i < n; i++) { lastT = performance.now() - ms; const q = requestAnimationFrame; window.requestAnimationFrame = () => 0; frame(performance.now()); window.requestAnimationFrame = q; } } };
 
 (async () => {
   try { await Promise.race([Promise.all([document.fonts.load('700 64px "Mountains of Christmas"'), document.fonts.load('600 20px Fredoka')]), new Promise(r => setTimeout(r, 1800))]); } catch { /* the fallback font is also festive */ }
   try { photo = await Promise.race([makePhoto(), new Promise(r => setTimeout(() => r(null), 6000))]); } catch { /* no photo? straight to the drawing */ }
-  $('keys').hidden = coarse; if (coarse) $('keysT').hidden = false; load(0); show('title'); const b = $('playBtn'), more = save.open > 1; b.disabled = $('gymBtn').disabled = $('napBtn').disabled = false; $('loadText').textContent = more ? 'Attack the trees!' : 'Unleash Emmy'; b.focus({ preventScroll: true }); audio.play('silent'); lastT = performance.now(); requestAnimationFrame(frame);
+  $('keys').hidden = coarse; if (coarse) $('keysT').hidden = false; load(0); show('title'); const b = $('playBtn'), more = save.open > 1; b.disabled = $('dressBtn').disabled = $('gymBtn').disabled = $('napBtn').disabled = false; install.ready(); $('loadText').textContent = more ? 'Attack the trees!' : 'Unleash Emmy'; b.focus({ preventScroll: true }); audio.play('silent'); lastT = performance.now(); requestAnimationFrame(frame);
 })();

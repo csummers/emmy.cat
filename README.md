@@ -4,13 +4,14 @@
 
 **Play it free in your browser: [emmy.cat](https://emmy.cat)**
 
-Emmy is a very small tabby, loaded with hairballs. Help her climb ten famous Christmas trees and knock off the star. It works on computers and phones, with nothing to install.
+Emmy is a very small tabby, loaded with hairballs. Help her climb ten famous Christmas trees and knock off the star. It works on computers and phones, with nothing to install. On a phone, tap **Add to Home Screen** on the title screen to give her an icon and the whole screen.
 
 ## Ways to play
 
 - **Attack the trees:** ten of them, from the living room to the North Pole.
 - **Jumping practice:** yoga pants, a sweatband and a living room full of furniture. Reach the highest shelf and make the longest leap.
 - **Nap time:** nothing to do. Just watch Emmy sleep.
+- **Dress up:** ten outfits, one earned at each tree. Try any of them on and turn her around for a look.
 
 ## Controls
 

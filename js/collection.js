@@ -3,7 +3,19 @@ import { ICONS } from './icons.js';
 import { stories } from './mischief.js';
 
 const $ = id => document.getElementById(id);
-const outfits = ['Velvet bow','Earmuffs','Secret agent','Beanie','Royal guard','Alpine hat','Beret','Samba','Surf gear','Santa'];
+// One outfit per tree, earned by knocking off its star. She hates all of them equally.
+export const WARDROBE = [
+  ['Velvet bow','Red velvet. She has already eaten one.'],
+  ['Earmuffs','Warm ears. There is a lot of ear.'],
+  ['Secret agent','You did not see a cat.'],
+  ['Beanie','It took three tries to get it past the ears.'],
+  ['Royal guard','She will not move. She will absolutely move.'],
+  ['Alpine hat','There is a feather up there. She knows.'],
+  ['Beret','Très chic. Slightly chewed.'],
+  ['Samba','Feathers! She thinks she caught them.'],
+  ['Surf gear','Sunscreen on the nose. Do not lick.'],
+  ['Santa','Ho ho mew.'],
+].map(([name,note],i)=>({id:LEVELS[i].gear,name,note,level:LEVELS[i],n:i+1}));
 export const completed = save => LEVELS.filter(l=>save.best[l.id]);
 export const nineLives = save => LEVELS.every(l=>save.best[l.id]?.clean);
 export function album(save,keep) {
@@ -13,11 +25,6 @@ export function album(save,keep) {
   $('keepsakes').innerHTML=LEVELS.map(l=>`<div class="${save.items[l.id]?'found':''}"><svg viewBox="0 0 48 48">${ICONS[l.id]}</svg>${save.items[l.id]?l.item:'?'}</div>`).join('');
   $('nine').textContent=nineLives(save)?'★ Nine Lives earned! Ten spotless getaways.':
     'Nine Lives • Finish every tree without losing a try ('+wins.filter(l=>save.best[l.id].clean).length+'/10)';
-  const sel=$('outfit');
-  sel.replaceChildren(new Option('Local fashion',''));
-  LEVELS.forEach((l,i)=>{if(save.best[l.id]) sel.add(new Option(outfits[i],l.gear));});
-  sel.value=save.gear||'';
-  sel.onchange=()=>{save.gear=sel.value;keep();};
   $('maximum').disabled=wins.length<10;
   $('maximum').checked=!!save.maximum && wins.length===10;
   $('maximum').onchange=()=>{save.maximum=$('maximum').checked;keep();};
@@ -31,7 +38,7 @@ export function result(s,save,score,won) {
     const had=nineLives(save);
     if(s.maximum) {save.arcade[id]=Math.max(score,save.arcade[id]||0);bonus.push('Maximum Mayhem best '+save.arcade[id].toLocaleString());}
     else {
-      if(!save.best[id]) bonus.push('Unlocked '+outfits[LEVELS.indexOf(s.def)]);
+      if(!save.best[id]) bonus.push('New outfit: '+WARDROBE[LEVELS.indexOf(s.def)].name);
       save.best[id]={score:Math.max(score,old.score||0),pct:Math.max(s.percent,old.pct||0),pickle:s.pickle||!!old.pickle,clean:!s.falls||!!old.clean};
       if(!had&&nineLives(save)) bonus.push('★ Nine Lives');
       if(!old.score&&completed(save).length===10) bonus.push('Maximum Mayhem unlocked');
