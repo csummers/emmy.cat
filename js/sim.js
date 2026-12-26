@@ -1,6 +1,7 @@
 import { Arena } from './roam.js';
-import { stage, encounter } from './mischief.js';
+import { stage, encounter, letGo } from './mischief.js';
 import { invite, belly, lounge } from './friends.js';
+import { pack, point, laser, fits, boxed, outOfBox, Vac, Sleeper } from './toys.js';
 // Pure game logic: no graphics in here, so it can run (and be tested) anywhere.
 // Emmy lives on the surface of the tree: `th` is her angle around it, `y` her height.
 export const TAU = Math.PI * 2;
@@ -178,15 +179,16 @@ export class Sim {
     this.score = 0; this.combo = 0; this.comboT = 0; this.bestCombo = 0; this.tries = 3; this.knocked = 0; this.falls = 0; this.idle = true;
     this.pickle = false; this.prog = 0; this.cp = this.pads[0]; this.cpTh = 0;
     this.wind = 0; this.windT = 5; this.tilt = 0; this.tiltPhi = 0;
-    this.lob = null; this.lobT = 7; this.dot = def.haz?.laser ? { th: 0, y: 0, i: 0, t: 0 } : null; if (this.dot) this.moveDot(3);
+    this.lob = null; this.lobT = 7;
     this.mouse = null; this.mouseT = 5; this.mice = 0;
     this.threads = 0; this.balls = []; this.spat = this.hits = 0; this.star = { s: 0, x: 0, y: this.H + 2.7, z: 0, vx: 0, vy: 0, vz: 0, spin: 0 };
-    this.cat = { state: 'play', th: 0, y: 0, vx: 0, vy: 0, r: this.R(0) + PHY.off, face: 1, pad: this.pads[0], jumps: 1, coy: 0, buf: 0, held: false, free: false, glide: PHY.glideT, gliding: false, safeY: 0, stun: 0, inv: 0, zoom: 0, swatT: 0, swatCd: 0, t: 0, flip: 0, last: null, hang: null, hangCd: 0, skip: null, skipT: 0, weave: 0, weaveT: -9, in: 0 };
+    this.cat = { state: 'play', th: 0, y: 0, vx: 0, vy: 0, r: this.R(0) + PHY.off, face: 1, pad: this.pads[0], jumps: 1, coy: 0, buf: 0, held: false, free: false, glide: PHY.glideT, gliding: false, safeY: 0, stun: 0, inv: 0, zoom: 0, swatT: 0, swatCd: 0, t: 0, flip: 0, last: null, hang: null, hangCd: 0, skip: null, skipT: 0, weave: 0, weaveT: -9, in: 0, box: null, landed: false };
     this.maximum = maximum;
     this.souvenir = false; this.damage = 0; this.collateral = 0; this.cascade = 0;
     this.wave = 0; this.wobble = 0; this.shortcut = null; this.springs = [];
     Object.assign(this.cat, { charge:0, reverse:0, glance:0 });
-    stage(this); invite(this);
+    stage(this); invite(this); pack(this); point(this);
+    this.sleeper = this.def.gym && def.id !== 'home' ? null : new Sleeper(this); this.vac = def.gym || def.nap ? null : new Vac(this);
     for (const o of this.orns) { o.in = this.nearIn(o); this.place(o); o.homeTh=o.th; o.homeY=o.y; }
   }
   emit(t, o) { this.ev.push({ t, ...o }); }
@@ -228,10 +230,11 @@ export class Sim {
     this.wave = Math.max(0,this.wave-dt);
     this.wobble *= Math.exp(-dt*2.5);
     c.glance = Math.max(0,c.glance-dt);
-    if (this.roaming) this.arena.step(this,dt,inp,this.phy);
+    if (this.roaming) { this.arena.step(this,dt,inp,this.phy); if (this.roaming) this.sleeper?.step(this,dt,inp); }
     else if (c.state === 'play') { this.env(dt); encounter(this,dt); this.play(dt, inp); if (c.state === 'play') { this.touch(inp, dt); this.trouble(dt); this.scurry(dt); } if (c.state === 'play' && !this.roaming) this.tuck(dt); }
     else if (c.state === 'tumble') this.tumble(dt);
     else if (c.state === 'star') this.pounce(dt);
+    this.vac?.step(this, dt, inp);
     if (this.dog) this.dog.step(this, dt, swat);
     this.fly(dt); if (this.balls.length) this.shots(dt);
     if (this.comboT > 0 && (this.comboT -= dt) <= 0) { if (this.combo > 1) this.emit('comboEnd', { n: this.combo }); this.combo = 0; }
@@ -244,7 +247,7 @@ export class Sim {
   explore() {
     if(!this.canExplore) return;
     if(this.roaming) this.arena.leave(this);
-    else this.arena.enter(this);
+    else { outOfBox(this); letGo(this); this.arena.enter(this); }
   }
 
   movePads(dt) {
@@ -294,6 +297,7 @@ export class Sim {
       }
       c.charge=0;
     }
+    if (c.box) { if (c.pad === c.box.p) return boxed(this, dt, inp); outOfBox(this); }
     if (this.shortcut) {
       const a=this.shortcut;
       a.t+=dt; c.th=a.th+a.dir*Math.sin(a.t*3)*2.6/this.R(c.y);
@@ -375,7 +379,7 @@ export class Sim {
     const c = this.cat, v = -c.vy, climb = this.top(p) - y0;
     c.y = this.top(p); c.pad = p; c.vy = 0; c.jumps = 1; c.glide = this.phy.glideT; c.flip = 0; c.safeY = p.y;
     if (p.kind === 'spring') { c.pad = null; c.vy = PHY.spring; c.free = true; c.y += 0.02; this.emit('spring', { p }); this.mainHit(p); return; }
-    this.emit(climb > 0.12 ? 'scramble' : 'land', { p, v });
+    this.emit(climb > 0.12 ? 'scramble' : 'land', { p, v }); c.landed = true;
     if (p.kind === 'twig' && p.t <= 0) { p.t = this.def.crumble || 0.9; this.emit('creak', { p }); }
     if (p.kind === 'nap' || p.kind === 'track' || this.loafs.some(g => g.p === p)) this.checkpoint(p); // Gravy keeps her place, too
     this.mainHit(p);
@@ -392,7 +396,7 @@ export class Sim {
   touch(inp, dt) {
     const c = this.cat, cy = c.y + 0.5;
     if (inp.swatP && c.swatCd <= 0 && c.stun <= 0) { c.swatT = 0.2; c.swatCd = 0.32; this.emit('swat'); }
-    const sw = c.swatT > 0; lounge(this, dt, inp.x, inp.swatP);
+    const sw = c.swatT > 0; lounge(this, dt, inp.x, inp.swatP); fits(this, dt, inp.x); laser(this, dt, inp.swatP);
     for (const o of this.orns) {
       if (o.s || o.carried) continue;
       const dy = o.y - cy; if (dy > 1.8 || dy < -1.5) continue;
@@ -419,14 +423,7 @@ export class Sim {
       if (dx * dx + dy * dy < 2.1) { w.t = 1.6; c.hang = null; c.reverse=this.def.flip ? .31 : 0; c.vy = this.def.flip ? 6 : PHY.wreath; c.free = true; c.jumps = 1; c.pad = null; c.glide = PHY.glideT; this.emit('wreath', { th: w.th, y: w.y }); this.gain(40, w.th, w.y, 'wreath'); }
     }
     if (c.pad && c.pad.kind === 'track') for (const p of this.pads) if (p.kind === 'train' && Math.abs(p.y - 1 - c.y) < 0.1 && Math.abs(this.dx(p.th, p.y)) < p.w + 0.2) { c.vy = 10.5; c.free = true; c.pad = null; this.emit('choo'); this.gain(25, c.th, c.y + 1, 'choo'); }
-    if (this.dot) {
-      const d = this.dot; d.t += dt; const wx = Math.sin(d.t * 5) * 0.5;
-      const dx = this.dx(d.th, d.y) + wx, dy = d.y - cy;
-      if (dx * dx + dy * dy < (sw ? 3 : 0.9)) { this.emit('dot', { th: d.th, y: d.y }); this.gain(150, d.th, d.y, 'dot'); this.moveDot(this.prog + 3); }
-      else if (d.i <= this.prog) this.moveDot(this.prog + 2);
-    }
   }
-  moveDot(i) { const d = this.dot; if (i >= this.main.length - 1) { this.dot = null; return; } const p = this.main[i]; d.i = i; d.th = p.th; d.y = p.y + 0.8; }
 
   gain(base, th, y, why, type) {
     this.combo++; this.comboT = 2.3; if (this.combo > this.bestCombo) this.bestCombo = this.combo;
@@ -542,7 +539,7 @@ export class Sim {
   }
 
   hurt(dir, why) {
-    const c = this.cat; if (c.inv > 0 || c.state !== 'play') return false;
+    const c = this.cat; if (c.inv > 0 || c.state !== 'play') return false; if (c.box) { c.inv = 1.4; this.emit('boxsafe'); return false; } // cardboard: the finest armour there is
     this.shortcut=null; c.reverse=0; c.hang = null; c.inv = 1.4; c.stun = 0.34; c.vx = dir * 6.5; c.vy = 6.5; c.pad = null; c.coy = 0; c.free = true; this.combo = 0; this.comboT = 0; this.emit('hurt', { why }); return true;
   }
   trouble(dt) {
@@ -617,7 +614,7 @@ export class Sim {
       c.hit = 0; this.tries--;
       if (this.tries <= 0) { c.state = 'over'; this.emit('over'); return; }
       for (const p of this.pads) if (p.kind === 'twig') { p.gone = false; p.t = 0; }
-      Object.assign(c, { state: 'play', th: this.cpTh, y: this.cp.y, vx: 0, vy: 0, pad: this.cp, jumps: 1, stun: 0.15, inv: 2.2, in: 0, safeY: this.cp.y, r: this.R(this.cp.y) + PHY.off, zoom: 0, t: 0, buf: 0 });
+      Object.assign(c, { state: 'play', th: this.cpTh, y: this.cp.y, vx: 0, vy: 0, pad: this.cp, jumps: 1, stun: 0.15, inv: 2.2, in: 0, safeY: this.cp.y, r: this.R(this.cp.y) + PHY.off, zoom: 0, t: 0, buf: 0, box: null, landed: false }); letGo(this);
       this.shortcut=null; this.prog=this.main.indexOf(this.cp);
       Object.assign(c,{charge:0,reverse:0,last:null,skip:null,coy:0});
       this.emit('respawn');

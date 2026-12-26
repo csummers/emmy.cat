@@ -1,5 +1,6 @@
 import { makeSpectacle } from './spectacle.js';
 import { makePals } from './pals.js';
+import { makeToybox } from './toybox.js';
 import { stories } from './mischief.js';
 import { album, result, completed, postcard, WARDROBE } from './collection.js';
 // Emmy Loves Christmas!: loop, camera, input, menus. The shooter parts live in pov.js.
@@ -44,7 +45,7 @@ const pov = makePov({ canvas, $, audio, world, touchy: () => touchy });
 
 // ---------- state
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let spectacle, pals=null, elapsed=0, reportData=null, photoAngle=0, photoPose=0, pine=false, grabFrame=false;
+let spectacle, pals=null, toybox=null, snoreT=0, hum=0, elapsed=0, reportData=null, photoAngle=0, photoPose=0, pine=false, grabFrame=false;
 let box = null, mode = 'title', level = 0, def = LEVELS[0], sim, tree, place, emmy, fx, snow, T0 = 0, acc = 0, slow = 1, slowT = 0, shake = 0, sagNow = 0, panic = 0, modeT = 0, looks = 0, photo = null, after = null, settle = 1, nag = 0, chat = 12;
 let kind = '', coach = null, gymRoom = null, nap = null, awake = null; // kind: '' is the tree, 'gym' jumping practice, 'nap' nap time
 const cam = { th: 0, y: 4, d: 11, lead: 0, px: 0, py: 0, pz: 0 }, prev = { th: 0, y: 0, r: 7 };
@@ -68,15 +69,15 @@ function captureRoom() {
 function load(i, what = '') {
   if (tree) { world.remove(tree.group, emmy.root, fx.object); scene.remove(place.group, snow); dispose(tree.group); dispose(place.group); emmy.dispose(); snow.geometry.dispose(); snow.material.dispose(); fx.object.geometry.dispose(); }
   kind = what; document.body.dataset.kind = kind; nap = coach = gymRoom = null; $('veil').hidden = kind !== 'nap'; audio.tempo(kind === 'nap' ? 0.82 : kind === 'gym' ? 1.08 : 1);
-  level = i; def = kind === 'gym' ? { ...LEVELS[i], gym: true } : LEVELS[i]; const L = def.pal; sim = new Sim(def, !!save.maximum && completed(save).length===10);
+  level = i; def = kind ? { ...LEVELS[i], [kind]: true } : LEVELS[i]; const L = def.pal; sim = new Sim(def, !!save.maximum && completed(save).length===10);
   elapsed=0; blackout=0; slow=1; slowT=0; shake=0; cam.spin=0; cutT=9; behind=false; sayT=sayQ=0; $('say').classList.remove('on');
   hemi.color.set(L.hemi[0]); hemi.groundColor.set(L.hemi[1]); hemi.intensity = L.hemi[2]; key.color.set(L.key[0]); key.intensity = L.key[1]; scene.fog = new T.Fog(L.fog[0], L.fog[1], L.fog[2]); scene.background = new T.Color(L.sky[1]);
   tree = makeTree(sim, def, lowEnd); world.add(tree.group); place = makeScene(def,sim.arena); scene.add(place.group);
   if (kind === 'gym') { sim.arena.enter(sim); coach = new Practice(sim.arena, save.gym); save.gym = coach.best; gymRoom = makeGym(place.group, sim, coach); }
   if (kind === 'nap') nap = makeNap({ room: place.group, hemi, key, audio, veil: $('veil'), caption: $('napText') });
   captureRoom();
-  pals?.dispose(); pals=makePals(sim,def,tree.group,place.group);
-  spectacle=makeSpectacle(sim,tree,place,lowEnd); emmy = makeEmmy(kind === 'gym' ? (coach.complete ? 'champ' : 'gym') : nap ? null : save.gear||def.gear); world.add(emmy.root); fx = makeFx(world);
+  sim.sleeper?.settle(sim); pals?.dispose(); pals=makePals(sim,def,tree.group,place.group);
+  spectacle=makeSpectacle(sim,tree,place,lowEnd); toybox=makeToybox(sim,def,tree,place.group); emmy = makeEmmy(kind === 'gym' ? (coach.complete ? 'champ' : 'gym') : nap ? null : save.gear||def.gear); world.add(emmy.root); fx = makeFx(world);
   pov.fresh(sim); clearKeys(); snow = makeSnow(Math.round((lowEnd ? 420 : coarse ? 650 : 1000) * (def.snow || 0.001)) || 1); snow.visible = def.snow > 0.05; scene.add(snow);
   box = null; document.querySelectorAll('#pops b').forEach(b => b.getAnimations().forEach(a => a.cancel()));
   world.quaternion.identity(); cam.th = sim.cat.th; cam.y = 0; cam.lead = 0; panic = 0; acc = 0; Object.assign(prev, { th: sim.cat.th, y: sim.cat.y, r: sim.cat.r }); renderer.compile(scene, camera);
@@ -208,10 +209,12 @@ function hud(reset) {
   set('roamBtn','t',(touchy?'':'T · ')+(sim.roaming?'Back to tree':a.ice?'Skate':'Explore'));
   $('slipBtn').setAttribute('aria-label',sim.roaming&&a.ice?'Brake':'Slip down');
   if(sim.roaming) set('snacks','t',a.found+' / 3 fish');
-  const roamCue = a.age<6 ? a.ice ? (touchy?'Slide • Tap ↓ to brake':'Slide • C to brake') :
+  const z=sim.sleeper, v=sim.vac;
+  const roamCue = v?.riding(sim) ? (v.age<5 ? (touchy?'Steer with the stick • Jump to get off':'WASD or arrows to steer • Space to get off') : '') :
+    z?.near && z.st!=='awake' ? (z.st==='deep' ? 'Zzz… Tiptoe to the cookies' : 'Freeze!') : a.age<6 ? a.ice ? (touchy?'Slide • Tap ↓ to brake':'Slide • C to brake') :
     (touchy?'Steer with the stick • Tap Jump twice':'WASD or arrows to run • Space twice to jump higher') :
     c.pad?.name && c.pad!==a.floor ? c.pad.name : c.r<a.inner+1 ? 'Jump toward the tree to climb' : '';
-  const cue = c.state!=='play'?'':c.charge ? 'Pounce '+Math.round(c.charge*100)+'% • Release!' : c.reverse>0?'Gravity reversed!' :
+  const cue = c.state!=='play'?'':c.box && c.box.t>1.6 && !c.charge ? (touchy?'Tap Jump to pop out':'Space to pop out') : c.charge ? 'Pounce '+Math.round(c.charge*100)+'% • Release!' : c.reverse>0?'Gravity reversed!' :
     sim.roaming ? roamCue :
     sim.time<5 && !level && !sim.prog ? (touchy?'Push up and tap Jump':'W or ↑ + Space to climb') :
     sim.time<12 && !level && sim.prog===1 ? (touchy?'Tap Jump again in the air':'Jump again in the air') :
@@ -342,12 +345,28 @@ const EV = {
   lick(e, c) { audio.fx('slurp'); mew(1); emmy.land(6); pop('Slobbered!', c.th, c.y + 1.7, c.r, { c: '#9fdcff', s: 1.5 }); fx.burst(...at(c.th, c.y + 0.7, c.r), 16, { s: 3, up: 3, size: 0.14, t: 0.7, cols: ['#9fdcff', '#ffffff'] }); say('Caught, and licked. Emmy will never be dry again.', 1); },
   boop(e) { audio.fx('squeak'); pop('Boop.', e.th, e.y + 0.8, e.r, { c: '#ffd24a', s: 1.3 }); say('Right on the nose. Biscuit needs a moment.', 1); },
   bored() { say('Biscuit forgot what he was doing.', 1); },
+  flee(e) { audio.fx('yelp'); pop(e.n > 1 ? 'Yipe!' : 'Yipe! +120', e.th, e.y + 0.8, e.r, { c: '#ffd24a', s: 1.4 }); say(pick(['Biscuit is not afraid of cats. Biscuit is afraid of that.', 'The tables have turned. They are also vacuuming.']), 1); },
+  // the red dot
+  laser(e) { audio.fx('dot'); if (e.n < 3) say(e.n > 1 ? 'It is back.' : 'A red dot! Emmy has never been so sure of anything.', 1); },
+  dot(e) { audio.fx('dot'); emmy.blink(); fx.burst(...at(e.th, e.y + 0.2), 10, { s: 3, up: 2.5, size: 0.14, t: 0.5, cols: ['#ff1a2a', '#ff8a8a'] }); if (e.n < 5) pop(['Got it!', 'Got it?', 'It moved!', 'Nearly!'][e.n - 1], e.th, e.y + 1.1, sim.R(clamp(e.y, 0, sim.H)) + 0.8, { c: '#ff8a8a', s: 1 + e.n * 0.08 }); },
+  battery(e, c) { audio.fx('wreath'); mew(1); pop('Dot defeated! +200', c.th, c.y + 1.6, c.r, { c: '#ff8a8a', s: 1.5 }); say('The battery died. Emmy is counting that as a win.', 1); }, dotgone() { say('Whoever had the laser pointer got bored.'); },
+  // cardboard
+  boxed(e, c) { audio.fx('flop'); emmy.land(9); tree.bump(e.b.p, 10); if (e.first) say(pick(['If it fits, she sits.', 'Ten thousand dollars of ornaments. She likes the box.', 'Nobody asked her to get in the box. Nobody had to.']), 1); else pop('Flop.', c.th, c.y + 1.4, c.r); },
+  tipout(e, c) { audio.fx('flop'); emmy.land(3); tree.bump(e.p, 5); }, sits(e, c) { audio.fx('purr'); pop('purrrr +50', c.th, c.y + 1.4, c.r, { c: '#ffd9a8', s: 1.1 }); }, popout(e, c) { audio.fx('drum'); EV.jump({ p: e.b.p }, c); pop('Ta-da!', c.th, c.y + 1.3, c.r, { c: '#ffd24a', s: 1.2 }); }, boxsafe(e, c) { audio.fx('flop'); pop('Boxproof!', c.th, c.y + 1.5, c.r, { c: '#a8f0c0', s: 1.3 }); },
+  // the robot vacuum
+  ride(e, c) { audio.fx('motor', 1); emmy.land(5); pov.look.quiet = 9; if (!e.n) pop('Beep! +100', c.th, c.y + 1.7, c.r, { c: '#7af0b0', s: 1.3 }); say(e.n ? 'The vacuum has stopped asking questions.' : 'Emmy is driving. Go and visit Biscuit.', 1); },
+  ram(e, c) { spectacle.impact(e); audio.fx('nut'); shake = 0.22; pop('Crunch! +40', c.th, c.y + 1.5, c.r, { c: '#ffd24a', s: 1.2 }); fx.burst(e.x, 0.8, e.z, 22, { s: 5, up: 5, size: 0.24, t: 0.9, cols: GLIT }); }, bonk(e) { audio.fx('bonk'); shake = 0.14; pop('Bonk.', e.th, 1.9, e.r); },
+  ramtree(e, c) { audio.fx('drum'); shake = 0.35; mew(1); fx.burst(...at(e.th, 1.2, sim.R(0) + 1), 24, { s: 4, up: 4, size: 0.2, t: 0.9, cols: def.pal.tree }); pop('Timberrr!', c.th, c.y + 1.7, c.r, { c: '#ffd24a', s: 1.4 }); if (e.n) say('The vacuum hit the tree. That was not in the manual.'); },
+  // somebody is asleep
+  hush(e) { snoreT = 0; if (!said.has('hush')) { said.add('hush'); say('Move while he snores. When he stops, you are an ornament.', 1); } }, stir() { audio.fx('snort'); }, statue(e, c) { pop(pick(['I am an ornament.', 'Not a cat.', 'Just a lamp.', 'Fa la la la… nothing.']), c.th, c.y + 1.6, c.r, { c: '#a8f0c0', s: 1.2 }); },
+  scold(e, c) { audio.fx('mrrp'); mew(1); pop('Emmy. No.', c.th, c.y + 1.5, c.r, { c: '#ffd9a8', s: 1.5 }); say(e.n > 1 ? 'He is asleep again already. Freeze when the snoring stops.' : 'Caught! She was put down very gently, over there.', 1); }, cookies(e, c) { audio.fx('caught'); mew(2); pop('Cookies! +250', c.th, c.y + 1.7, c.r, { c: '#ffd24a', s: 1.6 }); fx.burst(...at(c.th, c.y + 0.6, c.r), 26, { s: 3.4, up: 4, size: 0.18, t: 0.9, cols: ['#c98a4a', '#4a2a16', '#ffd24a'] }); say('He will blame Biscuit.', 1); },
+  unwind(e, c) { audio.fx('thread', 3 + e.w.paid); if (e.w.paid % 2 === 0) pop(feet(e.w.length) + ' of lights!', c.th, c.y + 1.5, c.r, { c: '#ffe9a8', s: 0.9 + e.w.paid * 0.08 }); }, unravelled(e, c) { audio.fx('wreath'); audio.fx('creak'); if (!reduced) blackout = 0.55; mew(1); pop('Unravelled! +250', c.th, c.y + 1.7, c.r, { c: '#ffd24a', s: 1.6 }); fx.burst(...at(c.th, c.y + 0.6, c.r), 34, { s: 5, up: 5, size: 0.2, t: 1, cols: def.pal.lights }); say(pick(['It took the humans four hours to hang those.', 'One string, no knots. Professional work.', 'Those lights were load-bearing.']), 1); },
   charged(e,c){EV.jump({},c);pop('Pounce!',c.th,c.y+1.2,c.r);},
   wave(e){spectacle.wave(e);shake=reduced?0:.12;pop('Shockwave!',e.th,e.y,sim.R(e.y)+.5);},
   thaw(e){pop('Spring loaded!',e.o.th,e.o.y,sim.R(e.o.y)+.5);},
   swing(){say('Candy cane express!',1);},
   iceboost(e,c){EV.jump({},c);say('Instant spring!',1);},
-  snag(){say('Emmy, those lights are attached.',1);},
+  snag(e,c){audio.fx('thread',2);say('She has the end of the lights. Keep going!',1);},
   repair(e){say('Santa put one back. How dare he.',1);fx.burst(e.o.x,e.o.y,e.o.z,20,{cols:GLIT});},
   theft(e){say('Gull stole '+(e.o.type==='catnip'?'the catnip!':'an ornament!')+' Swat it back!',1);},
   souvenir(){sim.newItem=!save.items[def.id];save.items[def.id]=true;keep();say('Souvenir collected • '+def.item,1);},
@@ -364,7 +383,7 @@ const EV = {
   smash(e) { const object=spectacle.impact(e);
     if(object) say({parcel:'That present is a little flatter now.',spectator:'Somebody: “Right in the cocoa!”',stool:'There goes the good china.'}[object],1);
     const c = sim.cat, near = clamp(1 - c.y / 30, 0.12, 1); audio.fx('smash', { glass: isGlass(e.type), v: near }); fx.burst(e.x, 0.3, e.z, isGlass(e.type) ? 9 : 4, { s: 4, up: 4, size: 0.2, t: 0.8, cols: isGlass(e.type) ? GLIT : ['#b5702f', '#fff6ea'] }); },
-  score(e, c0) { panic = Math.min(1, panic + 0.05); const c = $('combo'); if (e.combo > 1) { c.classList.add('on'); c.classList.remove('hit'); void c.offsetWidth; c.classList.add('hit'); c.firstElementChild.textContent = `${e.combo} in a row${e.m > 1 ? `, ×${e.m}` : ''}`; let n = ''; for (const [k, t] of COMBOS) if (e.combo >= k) n = t; c.querySelector('span').textContent = n; } if (e.why === 'orn' && e.type !== 'pickle' && e.type !== 'catnip') pop('+' + e.pts, e.th, e.y + 0.3, sim.R(clamp(e.y, 0, sim.H)) + 0.6, { c: e.type === 'gold' ? '#ffd24a' : e.m > 1 ? '#ffe9a8' : '#fff6ea', s: clamp(0.75 + e.pts / 260, 0.75, 1.6) }); else if (e.why === 'mouse') pop(`Mouse! +${e.pts}`, e.th, e.y + 0.6, sim.R(e.y) + 0.8, { c: '#ffb7cb', s: 1.4 }); else if (e.why === 'dot') pop(`Got the dot! +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { c: '#ff8a8a', s: 1.2 }); else if (e.why === 'bird') pop(`${def.bird === 'gull' ? 'Mine!' : 'Coo!'} +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { s: 1.1 }); else if (e.why === 'gulp') pop(`Gulp! +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { c: '#ffd24a', s: 1.5 }); else if (e.why === 'long') pop(`Long cough! +${e.pts}`, e.th, e.y + 0.4, sim.R(clamp(e.y, 0, sim.H)) + 0.8, { c: '#a8f0c0' }); else if (e.why === 'shot') { fx.burst(...at(e.th, e.y), 22, { s: 5, up: 3, size: 0.26, cols: ['#ffffff', '#9fdcff'] }); pop(`Blocked! +${e.pts}`, c0.th, c0.y + 1, c0.r, { c: '#ffd24a', s: 1.4 }); } else if (e.why === 'nut') pop(`Cracked! +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { c: '#ffd24a', s: 1.2 }); else if (e.why === 'choo') pop('All aboard!', e.th, e.y + 0.6, sim.R(e.y) + 0.8); },
+  score(e, c0) { panic = Math.min(1, panic + 0.05); const c = $('combo'); if (e.combo > 1) { c.classList.add('on'); c.classList.remove('hit'); void c.offsetWidth; c.classList.add('hit'); c.firstElementChild.textContent = `${e.combo} in a row${e.m > 1 ? `, ×${e.m}` : ''}`; let n = ''; for (const [k, t] of COMBOS) if (e.combo >= k) n = t; c.querySelector('span').textContent = n; } if (e.why === 'orn' && e.type !== 'pickle' && e.type !== 'catnip') pop('+' + e.pts, e.th, e.y + 0.3, sim.R(clamp(e.y, 0, sim.H)) + 0.6, { c: e.type === 'gold' ? '#ffd24a' : e.m > 1 ? '#ffe9a8' : '#fff6ea', s: clamp(0.75 + e.pts / 260, 0.75, 1.6) }); else if (e.why === 'mouse') pop(`Mouse! +${e.pts}`, e.th, e.y + 0.6, sim.R(e.y) + 0.8, { c: '#ffb7cb', s: 1.4 }); else if (e.why === 'bird') pop(`${def.bird === 'gull' ? 'Mine!' : 'Coo!'} +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { s: 1.1 }); else if (e.why === 'gulp') pop(`Gulp! +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { c: '#ffd24a', s: 1.5 }); else if (e.why === 'long') pop(`Long cough! +${e.pts}`, e.th, e.y + 0.4, sim.R(clamp(e.y, 0, sim.H)) + 0.8, { c: '#a8f0c0' }); else if (e.why === 'shot') { fx.burst(...at(e.th, e.y), 22, { s: 5, up: 3, size: 0.26, cols: ['#ffffff', '#9fdcff'] }); pop(`Blocked! +${e.pts}`, c0.th, c0.y + 1, c0.r, { c: '#ffd24a', s: 1.4 }); } else if (e.why === 'nut') pop(`Cracked! +${e.pts}`, e.th, e.y, sim.R(e.y) + 0.8, { c: '#ffd24a', s: 1.2 }); else if (e.why === 'choo') pop('All aboard!', e.th, e.y + 0.6, sim.R(e.y) + 0.8); },
   hit(e) { fx.burst(e.x, e.y, e.z, 7, { s: 3, up: 2, size: 0.2, t: 0.5, g: 6, cols: ['#7d7263', '#94897a', '#d9cdb9'] }); }, needles(e) { audio.fx('puff'); fx.burst(e.x, e.y, e.z, 5, { s: 2, up: 1, size: 0.16, t: 0.5, cols: ['#4f8a4a', '#8fd08a'] }); },
   plop(e) { audio.fx('puff'); fx.burst(e.x, e.y, e.z, 6, { s: 2, up: 2, size: 0.2, t: 0.5, cols: ['#7d7263', '#d9cdb9'] }); if (Math.random() < 0.3) say(pick(PLOPS)); }, clink(e) { audio.fx('clink'); fx.burst(e.x, e.y, e.z, 12, { s: 4, up: 3, size: 0.24, t: 0.7, cols: ['#ffd24a', '#fff3c4'] }); say('Clink. The star is a paws-on job.', 1); },
   comboEnd() { $('combo').classList.remove('on'); }, gust(e) { audio.fx('gust'); say(e.d > 0 ? 'Gust! It is blowing right.' : 'Gust! It is blowing left.', 1); }, slip() {},
@@ -372,7 +391,7 @@ const EV = {
   respawn(e, c) { pov.face(sim); $('iris').className = 'open'; setTimeout(() => { if ($('iris').className === 'open') $('iris').className = ''; }, 700); audio.duck(1); mew(2); cam.th = c.th; cam.y = c.y; say(sim.tries === 1 ? 'Last try. No pressure. Some pressure.' : 'Two tries left. The other six lives are in storage.', 1); }, over() { audio.fx('over'); audio.duck(0.2); go('over'); },
   nap(e, c) { audio.fx('nap'); setTimeout(() => mode === 'play' && mew(1), 500); pop('Nap spot saved', c.th, c.y + 1.7, c.r, { c: '#a8f0c0', s: 1.2 }); fx.burst(...at(c.th, c.y + 0.6), 20, { s: 3, up: 4, cols: ['#a8f0c0', '#ffd24a'], t: 0.9, g: 6 }); }, wreath(e) { if(def.flip)say('Which way is up?!',1); audio.fx('wreath'); emmy.land(2); fx.burst(...at(e.th, e.y), 24, { s: 4, up: 4, cols: ['#2f8f4f', '#e0162b', '#ffd24a'], t: 0.8 }); },
   pickle(e, c) { audio.fx('pickle'); shake = 0.25; pop('PICKLE!!', c.th, c.y + 1.6, c.r, { c: '#a5dc62', s: 2 }); say('Emmy found the Christmas pickle. Emmy is leaving.', 1); fx.burst(...at(c.th, c.y + 0.4), 30, { s: 5, up: 2, cols: ['#7cc242', '#c8f08a'], t: 0.9 }); }, zoom(e, c) { audio.fx('zoom'); mew(2); audio.tempo(1.25); pop(e.nip ? 'CATNIP!' : 'ZOOMIES!', c.th, c.y + 1.6, c.r, { c: '#6fe08a', s: 1.8 }); say(e.nip ? 'Catnip sock. Double points, zero judgement.' : 'Zoomies! Double points!', 1); },
-  dot() { audio.fx('dot'); }, choo() { audio.fx('choo'); }, hurt(e, c) { pov.hurt(); audio.fx('hurt'); shake = 0.3; $('combo').classList.remove('on'); pop(pick({ bird: ['Bonk!', 'Rude!'], nut: ['CHOMP!'], icicle: ['Brrr!'], spray: ['Pssht!', 'Betrayal!'], snowball: ['Splat!'] }[e.why] || ['Ow!']), c.th, c.y + 1.4, c.r, { c: '#ff9aa4', s: 1.3 }); }, birdhit(e) { audio.fx('bird'); fx.burst(...at(e.th, e.y), 16, { s: 3, up: 2, size: 0.26, g: 3, t: 1.3, cols: ['#ffffff', '#c9d3df'] }); }, nuthit(e) { audio.fx('nut'); if(e.gulp)fx.burst(...at(e.th,e.y+1),70,{s:10,up:9,cols:GLIT}); fx.burst(...at(e.th, e.y + 0.8), 16, { s: 4, up: 4, cols: ['#c4142b', '#1b2a55', '#ffd24a'] }); }, chomp() { audio.fx('chomp'); },
+  choo() { audio.fx('choo'); }, hurt(e, c) { pov.hurt(); audio.fx('hurt'); shake = 0.3; $('combo').classList.remove('on'); pop(pick({ bird: ['Bonk!', 'Rude!'], nut: ['CHOMP!'], icicle: ['Brrr!'], spray: ['Pssht!', 'Betrayal!'], snowball: ['Splat!'] }[e.why] || ['Ow!']), c.th, c.y + 1.4, c.r, { c: '#ff9aa4', s: 1.3 }); }, birdhit(e) { audio.fx('bird'); fx.burst(...at(e.th, e.y), 16, { s: 3, up: 2, size: 0.26, g: 3, t: 1.3, cols: ['#ffffff', '#c9d3df'] }); }, nuthit(e) { audio.fx('nut'); if(e.gulp)fx.burst(...at(e.th,e.y+1),70,{s:10,up:9,cols:GLIT}); fx.burst(...at(e.th, e.y + 0.8), 16, { s: 4, up: 4, cols: ['#c4142b', '#1b2a55', '#ffd24a'] }); }, chomp() { audio.fx('chomp'); },
   crackle() { audio.fx('creak'); }, icebreak(e) { audio.fx('ice'); fx.burst(...at(e.th, e.y), 14, { s: 3, up: 3, cols: ['#dff8ff', '#8fd4f7'] }); }, aim(e) { audio.fx('aim'); say(orig[e.skin][1], 0); }, splat(e) { audio.fx('splat'); fx.burst(...at(e.th, e.y), 18, { s: 4, up: 3, size: 0.24, cols: e.skin === 'spray' ? ['#7fd4ff', '#d8f4ff'] : ['#ffffff', '#dceaff'] }); }, creak() { audio.fx('creak'); }, snap(e) { audio.fx('snap'); pop('snap', e.p.th, e.p.y + 0.5, sim.R(e.p.y) + 0.6, { s: 0.9 }); }, bigsmash(e) { spectacle.breakTwig(e); audio.fx('bigsmash'); fx.burst(Math.sin(e.th) * e.r, 0.4, Math.cos(e.th) * e.r, 30, { s: 7, up: 7, size: 0.32, t: 1, cols: GLIT }); },
   mouse(e) { audio.fx('squeak'); pop('squeak?', e.th, e.y + 1, sim.R(e.y) + 0.6, { s: 0.85, c: '#ffd9e2' }); }, squeak() { audio.fx('squeak'); }, caught(e) { audio.fx('caught'); fx.burst(...at(e.th, e.y + 0.4), 16, { s: 3, up: 4, cols: ['#ffb7cb', '#ffffff', '#ffd24a'] }); if (sim.mice === 1) say('Mouse caught, scolded, and released.', 1); },
   pounce() { $('touch').hidden=true; $('hud').classList.add('finale'); mew(1); $('combo').classList.remove('on'); slowTo(0.45, 0.5); }, starhit() { audio.fx('starhit'); audio.duck(0.12, 0.05); shake = 0.5; slowTo(0.22, 1.0); fx.burst(0, sim.H + 2.6, 0, 60, { s: 9, up: 6, size: 0.34, t: 1.5, g: 7, cols: ['#ffd24a', '#fff3c4', '#ffffff'] }); say('Star: detached.', 1); }, starcrash(e) { elapsed=.001; say(stories[def.id][1],1); audio.fx('starcrash'); shake = 0.6; fx.burst(e.x, 0.6, e.z, 80, { s: 10, up: 11, size: 0.4, t: 1.5, cols: ['#ffd24a', '#fff3c4', '#ff6a78'] }); panic = 1; blackout = 1.5; }, win() { go('win'); audio.fx('win'); audio.duck(0.6); },
@@ -463,6 +482,9 @@ function frame(now) {
   }
   if (coach) { fellT -= g; gymRoom.update(T0, g, mode === 'play', camera); }
   if (nap) { nap.update(dt, emmy); if ((stirT -= dt) < 0) $('nap').classList.add('quiet'); }
+  if (!live && g) { sim.vac?.step(sim, g); sim.ev.length = 0; } // the floors do not clean themselves
+  toybox.update(T0, Math.min(g, 0.05), mode === 'studio');
+  if (mode === 'play' && sim.roaming) { const z = sim.sleeper, v = sim.vac; if (z?.near && z.st === 'deep' && (snoreT -= g) <= 0) { snoreT = 1.7; audio.fx('snooze', { out: (hum ^= 1) }); } if (v?.riding(sim) && (snoreT -= g) <= 0) { snoreT = 0.24; audio.fx('motor', v.speed / 11.5); } }
   spectacle.update(T0,g,elapsed,mode==='play' && c.state==='play', mode==='studio',camera);
   sim.idle=!['play','swoop','pause'].includes(mode);
   if (blackout > 0) { blackout -= dt; tree.dim(Math.random() < 0.5 ? 0.15 : clamp(1.2 - blackout, 0, 1)); if (blackout <= 0) tree.dim(1); }
@@ -472,11 +494,12 @@ function frame(now) {
   pose.heading=sim.roaming && mode!=='studio'?sim.arena.yaw:null;
   pose.skid=sim.roaming && sim.arena.skid && mode!=='studio';
   if(sim.roaming){pose.th=0;pose.wood=false;pose.lane=null;}
+  if (c.state === 'play' && (c.box || sim.vac?.riding(sim))) { pose.mode = 'sit'; pose.lane = null; pose.turn = c.box ? c.face * 0.75 : 0; }
   pose.studio=mode==='studio';pose.charge=c.charge;pose.glance=c.glance;pose.balance=sim.wind+sim.tilt*20;
   if(mode==='studio'){
     Object.assign(pose,{mode:photoPose===2?'play':'sit',turn:photoAngle,aim:null,swat:photoPose===1?.12:0,glide:photoPose===2,on:photoPose!==2,wink:photoPose===3,hang:-1,flip:0,charge:0,glance:0,vx:0,vy:0});
   }
-  let ey = y + (def.id==='home'&&(c.pad?.kind==='ground'||(c.pad===sim.arena.floor&&r<15.5))?.072:0) + (mode==='studio'&&photoPose===2?.38:0) - (c.pad ? sagNow : 0), er = r, eth = th;
+  let ey = y + (def.id==='home'&&(c.pad?.kind==='ground'||(c.pad===sim.arena.floor&&r<15.5))?.072:0) + (mode==='studio'&&photoPose===2?.38:0) - (c.pad ? sagNow : 0) + (c.box ? 0.04 : 0), er = r, eth = th;
   if (mode === 'title') { const p = sim.main[1]; ey = p.y; er = sim.R(p.y) + PHY.off; eth = p.th; pose.th = eth; const k = photo ? 0 : ease(settle); pose.turn = lerp(Math.atan2(camera.position.x, camera.position.z) - eth, portrait ? -.22 : -.86, k); looks = Math.max(0, looks - dt); pose.look = (mouse*.34+(portrait?.2:.52))*k; pose.calm = 1 - k; pose.zoom = looks; } if (top) { pose.th = camera.position.x || camera.position.z ? Math.atan2(camera.position.x, camera.position.z) : 0; pose.turn = 0.2; }
   if (box && Math.random() < dt * 1.4) fx.burst((Math.random() - 0.5) * 9, sim.H + 5 + Math.random() * 3, (Math.random() - 0.5) * 9, 26, { s: 5, up: 1, size: 0.26, t: 1.5, g: 4, cols: GLIT });
   if (nap) { Object.assign(pose, { mode: 'nap', nap: nap.pose, breath: nap.breath, heading: nap.spot.yaw, vx: 0, on: true, lick: false }); eth = Math.atan2(nap.spot.x, nap.spot.z); er = Math.hypot(nap.spot.x, nap.spot.z); ey = nap.spot.y; }

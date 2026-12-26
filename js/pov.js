@@ -41,6 +41,9 @@ export function makePov({ canvas, $, audio, world, touchy }) {
         const d = wrap(sim.arena.yaw - L.yaw); L.yaw = wrap(L.yaw + Math.sin(d) * Math.min(1, dt * (touchy() ? 1.7 : 1.1)));
         L.pitch += (-.26 - L.pitch) * (1 - Math.exp(-dt * .8)); return;
       }
+      if (sim.roaming && moving && !locked && L.quiet > .6 && sim.vac?.riding(sim)) { // driving: the camera swings in behind the vacuum
+        const d = wrap(sim.arena.yaw - L.yaw); L.yaw = wrap(L.yaw + Math.sin(d) * Math.min(1, dt * 1.6)); L.pitch += (-.34 - L.pitch) * (1 - Math.exp(-dt)); return;
+      }
       if (locked || sim.roaming || this.aiming || L.quiet < .7) return; /* a captured mouse is the player's to aim */ const c = sim.cat, n = sim.next;
       const up = n === sim.crown && c.pad === n ? sim.H + 2.7 - c.y - 1 : n.y - c.y - 0.3, d = n.ring ? 2 : Math.abs(sim.dx(n.th, n.y)), s = Math.abs(c.vx) > 1.5 ? Math.sign(c.vx) : Math.sign(Math.sin(L.yaw)) || 1, side = n.ring || d < n.w * 0.7 ? s : Math.sign(sim.dx(n.th, n.y)), k = 1 - Math.exp(-dt * (moving || !c.pad ? 2.4 : 1.1));
       // Never rotate the input axis underneath a held forward/backward key.

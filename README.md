@@ -18,6 +18,16 @@ Emmy is a very small tabby, loaded with hairballs. Help her climb ten famous Chr
 - **Gravy**, a very fat cat, sleeps right where Emmy wants to go. Push him, or use him as a trampoline.
 - **Biscuit**, a dog, puts up with Emmy from a distance. Come too close and he barks, then chases. Get up on something! If he catches her, he only licks her.
 
+## Things to get into
+
+None of these can cost Emmy a try. Ignore them all if you like.
+
+- **The red dot:** somebody has a laser pointer. It runs up the tree ahead of her. Catch it five times and the battery dies.
+- **Cardboard boxes:** if it fits, she sits. Nothing can hurt her in there. Jump to pop out, higher than usual.
+- **Loose lights:** bump into the end of a string and keep climbing. The whole lot comes with her.
+- **The robot vacuum:** choose Explore at the foot of the tree and walk into it to drive it. Biscuit is terrified of it.
+- **The sleeping human:** he has cookies. Tiptoe while he snores, and freeze when the snoring stops.
+
 ## Controls
 
 | | Keyboard and mouse | Touch |
@@ -41,5 +51,5 @@ Then open <http://localhost:8000>.
 To run the quick tests, you need [Node.js](https://nodejs.org):
 
 ```bash
-node --test tests/gym.mjs tests/roam.mjs tests/mechanics.mjs tests/friends.mjs
+node --test tests/gym.mjs tests/roam.mjs tests/mechanics.mjs tests/friends.mjs tests/toys.mjs
 ```

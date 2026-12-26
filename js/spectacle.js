@@ -56,7 +56,9 @@ export function makeSpectacle(s,tree,place,low) {
   }
   const beam = s.search && new T.Mesh(new T.CylinderGeometry(.48,1.1,H,16),new T.MeshBasicMaterial({color:'#ffe981',transparent:true,opacity:.36,depthWrite:false}));
   if(beam) G.add(beam);
-  const props=Array.from({length:18},(_,i)=>{
+  const nap=s.sleeper?.pad; // leave him some room
+  const roomy=a=>{const r=s.R(0)+4.1+(a%3)*1.55, th=TAU*(a+.42)/18;return !nap || Math.hypot(nap.x-Math.sin(th)*r,nap.z-Math.cos(th)*r)>4.6 && Math.hypot(s.sleeper.px-Math.sin(th)*r,s.sleeper.pz-Math.cos(th)*r)>3.6;};
+  const props=Array.from({length:18},(_,i)=>i).filter(roomy).map(i=>{
     const g=new Geo(), kind=i%5===0?'spectator':i%5===2?'stool':'parcel';
     if(kind==='spectator') person(g,{coat:[red,'#1a7967','#3268b3'][i%3],hat:'beanie',hc:gold});
     if(kind==='stool') {
@@ -69,7 +71,8 @@ export function makeSpectacle(s,tree,place,low) {
     put(m,angle,0,s.R(0)+4.1+(i%3)*1.55);
     const pad=kind!=='spectator' && s.arena.pad(kind==='stool'?'Stool':'Parcel',
       m.position.x,m.position.z,kind==='stool'?1.17:1,kind==='stool'?1.7:1.3,kind==='stool'?1.7:1.3,angle);
-    return {m,kind,pad};
+    const spot=[m.position.x,m.position.z]; if(!pad) s.arena.folk.push(spot);
+    return {m,kind,pad,spot};
   });
   // Keep empty hooks where an ornament used to hang.
   const hooks=new T.InstancedMesh(new Geo().ring(0,0,0,.07,.014,gold,0,0,0,7,5).box(0,.04,0,.022,.24,.022,gold).build(),lit2,s.orns.length);
@@ -81,9 +84,10 @@ export function makeSpectacle(s,tree,place,low) {
   // A bounded pile of splinters stays on the floor even after the route resets.
   const debris=[];
   let broken=0;
+  const CORD=76;
   const cords=s.strands.map(w=>{
-    const line=cable(G,32,'#487344');
-    const bulbs=dots(Array.from({length:32},(_,i)=>[0,0,0,s.def.pal.lights[i%s.def.pal.lights.length],.48]),{twinkle:.23});
+    const line=cable(G,CORD,'#487344');
+    const bulbs=dots(Array.from({length:CORD},(_,i)=>[0,0,0,s.def.pal.lights[i%s.def.pal.lights.length],.48]),{twinkle:.23});
     G.add(bulbs);
     return {w,line,bulbs};
   });
@@ -190,7 +194,7 @@ export function makeSpectacle(s,tree,place,low) {
     update(t,dt,elapsed,play,studio,camera){
       explore(t,studio,camera);
       runner.visible=!studio && !s.roaming;
-      for (const p of props) p.m.visible=!studio;
+      for (const p of props) {p.m.visible=!studio;p.m.position.x=p.spot[0];p.m.position.z=p.spot[1];}
       const c=s.cat, hit=play&&s.landing();
       landing.visible=!!hit;
       if(hit) {
@@ -214,12 +218,12 @@ export function makeSpectacle(s,tree,place,low) {
       }
       for(const {w,line,bulbs} of cords){
         const pos=line.geometry.attributes.position, bp=bulbs.geometry.attributes.position;
-        const n=w.trail.length, count=n?Math.min(32,n+2):10;
+        const n=w.trail.length, count=n?Math.min(CORD,n+2):10;
         for(let i=0;i<count;i++){
           const q=i/(count-1);
-          const [a,y]=!n?[w.th+(q-.5)*.62,w.y+q*q*1.3]:
-            i===0?[w.th+.31,w.y+1.3]:i<=n?w.trail[i-1]:w.length>=9?w.trail[n-1]:[c.th,c.y+.5];
-          const r=s.R(y)+.79, sag=n&&w.length>=9?q*q*1.45:0;
+          const [a,y,deep=0]=!n?[w.th+(q-.5)*.62,w.y+q*q*1.3]:
+            i===0?[w.th+.31,w.y+1.3]:i<=n?w.trail[i-1]:w.done?w.trail[n-1]:[c.th,c.y+.5,c.in];
+          const r=s.R(y)+.79-deep, sag=n&&w.done?q*q*1.45:0;
           pos.setXYZ(i,Math.sin(a)*r,y-sag,Math.cos(a)*r);bp.copyAt(i,pos,i);
         }
         pos.needsUpdate=bp.needsUpdate=true;

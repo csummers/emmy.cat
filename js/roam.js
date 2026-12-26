@@ -27,6 +27,7 @@ export class Arena {
     this.pads=[];
     this.movers=[];
     this.treats=[];
+    this.folk=[]; // bystanders: [x, z]. The scenery draws them wherever these say, so they can be shooed aside
     this.layout();
     if(this.gym) {course(this);this.treats=[];}
   }
@@ -284,7 +285,11 @@ export class Arena {
     c.swatT-=dt; c.swatCd-=dt; c.inv-=dt;
     if(c.zoom>0) c.zoom-=dt;
     c.flip=Math.max(0,c.flip-dt*2.6);
-    const ax=input.wx||0, az=input.wz||0, mag=Math.hypot(ax,az);
+    const vac=s.vac, riding=!!vac?.riding(s);
+    let ax=input.wx||0, az=input.wz||0;
+    if(riding) ax=az=0; // the stick drives the vacuum
+    else vac?.near(s,ax,az);
+    const mag=Math.hypot(ax,az);
     const grounded=!!c.pad, ice=this.ice && c.pad===this.floor;
     if(!this.gym && grounded && c.y<.15 && c.r<this.inner+1 && input.jumpP &&
        ax*this.x+az*this.z < -.4*c.r) {
@@ -307,6 +312,7 @@ export class Arena {
     const accel=grounded?(stop?46:ice?(mag?14:1.85):54):mag?28:this.ice?2:14;
     const k=Math.min(1,accel*dt/(Math.hypot(dx,dz)||1));
     this.vx+=dx*k;this.vz+=dz*k;
+    if(vac?.hop>0) vac.guide(this,dt);
     if(this.gym && s.easy) this.help(s,mag);
     this.x+=this.vx*dt;this.z+=this.vz*dt;
 
@@ -318,6 +324,7 @@ export class Arena {
       c.vy=second?14.5:15.6+(pounce?6.2*c.charge:0);
       c.flip=second?1:0; c.jumps=second?0:1;
       c.buf=c.coy=0;c.glide=P.glideT;c.pad=null;c.charge=0;
+      if(riding) vac.leave(this,input.wx||0,input.wz||0);
       s.emit(second?'jump2':pounce?'charged':'jump');
       if(this.gym && !second) {
         this.from??=old; this.from.jumped=true;

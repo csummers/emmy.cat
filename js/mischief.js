@@ -47,7 +47,7 @@ export function stage(s) {
   }
   s.strands = [.21,.48,.74].map(f => {
     const p = at(f);
-    return {th:p.th,y:p.y+.65,trail:[],length:0};
+    return {th:p.th,y:p.y+.65,trail:[],length:0,paid:0,done:false}; // the loose end of a string of lights
   });
   s.pursuer = ['home','mall','northpole'].includes(id) ? {th:-1.6, y:0} : null;
   s.search = id==='whitehouse' ? {th:Math.PI, cooldown:0} : null;
@@ -106,10 +106,18 @@ export function encounter(s,dt) {
   }
   for (const w of s.strands) {
     if (!w.trail.length && Math.hypot(s.dx(w.th),w.y-c.y-.5)<1.25) {
-      w.trail.push([w.th,w.y]); s.gain(45,w.th,w.y,'lights'); s.emit('snag',{w});
+      w.trail.push([w.th,w.y,0]); s.gain(45,w.th,w.y,'lights'); s.emit('snag',{w});
     }
-    if (!w.trail.length || w.length>=9) continue;
+    if (!w.trail.length || w.done) continue;
     const [th,y]=w.trail[w.trail.length-1], d=Math.hypot(s.dx(th),y-c.y-.5);
-    if (d>.38) {w.length+=d; w.trail.push([c.th,c.y+.5]);}
+    if (d>5) {w.done=true; continue;}
+    if (d<.7) continue;
+    w.length+=d; w.trail.push([c.th,c.y+.5,c.in]);
+    const n=Math.floor(w.length/LIGHTS.every);
+    if (n>w.paid) {w.paid=n; s.gain(20+n*5,c.th,c.y+1,'lights'); s.emit('unwind',{w});}
+    if (w.length>=LIGHTS.long) {w.done=true; s.gain(250,c.th,c.y+1,'lights'); s.emit('unravelled',{w});}
   }
 }
+// How far a string unwinds behind her, and how often it pays.
+export const LIGHTS={long:50, every:10};
+export function letGo(s) { for (const w of s.strands) if (w.trail.length) w.done=true; }

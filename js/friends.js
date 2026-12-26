@@ -6,11 +6,11 @@ export const GRAVY = { w: 0.78, h: 0.72, bounce: 15.2 }; // half as wide as he l
 // ---------- Gravy. There is one of him, and somehow he is always further up already
 export function invite(s) {
   s.loafs = []; s.loaf = 0;
-  const plain = s.main.filter((p, i) => i > 1 && !p.ring && !p.mv && ['branch', 'stout', 'ice'].includes(p.kind) && p.w > 1.45 && p.y < s.H * 0.9 && !s.haz.some(h => h.pad === p)), n = Math.round(s.H / 11);
+  const plain = s.main.filter((p, i) => i > 1 && !p.ring && !p.mv && ['branch', 'stout', 'ice'].includes(p.kind) && p.w > 1.45 && p.y < s.H * 0.9 && !s.haz.some(h => h.pad === p)), n = Math.round(s.H / 7);
   for (let k = 0; k < n; k++) {
     // only where the way on is a short hop: he may be in the way, but never where she needs a run-up
     const f = 0.24 + k / n * 0.72, hop = p => { const n = s.main[s.main.indexOf(p) + 1]; return Math.max(0, Math.abs(wrap(n.th - p.th)) * s.R(p.y) - 2.4) + Math.max(0, n.y - p.y - 2.4) * 2; };
-    const cost = p => Math.abs(p.y - f * s.H) + hop(p) * 3, p = plain.filter(q => !s.loafs.some(l => Math.abs(l.p.y - q.y) < 7)).sort((a, b) => cost(a) - cost(b))[0]; if (!p || hop(p) > 1.6) continue;
+    const cost = p => Math.abs(p.y - f * s.H) + hop(p) * 3, p = plain.filter(q => !s.loafs.some(l => Math.abs(l.p.y - q.y) < 5)).sort((a, b) => cost(a) - cost(b))[0]; if (!p || hop(p) > 1.6) continue;
     const next = s.main[s.main.indexOf(p) + 1], x = (Math.sign(wrap(next.th - p.th)) || 1) * p.w * 0.1;
     s.loafs.push({ p, x, flat: 0, push: 0, sulk: 0, hits: 0, woken: 0 }); // x: right in the middle, where everybody lands
   }
@@ -43,7 +43,7 @@ export function lounge(s, dt, x, swat) {
 const SOLID = 0.55, WARN = 3.1, CALM = 4.7;
 export class Dog {
   constructor(s) {
-    this.st = 'sit'; this.t = this.cool = this.barkT = 0; this.speed = 0; this.close = 0; this.thanks = 0; this.boops = 0; this.awake = 0;
+    this.st = 'sit'; this.t = this.cool = this.barkT = 0; this.speed = 0; this.close = 0; this.thanks = 0; this.boops = 0; this.awake = 0; this.fled = 0;
     this.y = 0; this.trunk = s.R(0) + 1.15; this.settle(s);
   }
   settle(s) { // his spot: in plain sight, just past the first branch, with nothing standing on it
@@ -72,6 +72,13 @@ export class Dog {
     const c = s.cat, play = c.state === 'play', cx = s.roaming ? s.arena.x : Math.sin(c.th) * c.r, cz = s.roaming ? s.arena.z : Math.cos(c.th) * c.r, dx = cx - this.x, dz = cz - this.z, d = Math.hypot(dx, dz), low = play && c.y < 1.5;
     this.t += dt; this.cool = Math.max(0, this.cool - dt); this.barkT = Math.max(0, this.barkT - dt); this.awake = clamp(this.awake + (play && d < 11 && c.y < 9 ? dt : -dt * 0.4), 0, 1);
     const face = k => { this.yaw += wrap(Math.atan2(dx, dz) - this.yaw) * (1 - Math.exp(-dt * k)); }, stop = () => { this.speed = Math.max(0, this.speed - dt * 26); };
+    const v = s.vac, dv = v?.riding(s) ? Math.hypot(v.x - this.x, v.z - this.z) : 99; // he is not afraid of cats. He is afraid of that
+    if (dv < 6.2 && this.st !== 'flee') { this.go('flee'); if (!this.fled++) s.gain(120, this.th, 1.9, 'flee'); s.emit('flee', { n: this.fled, th: this.th, r: this.r, y: 1.9 }); }
+    if (this.st === 'flee') {
+      const r = this.r || 1, L = s.arena.limit - 2.6, k = Math.min(1, Math.max(0, r - L + 3) / 3), side = Math.sign(wrap(this.th - Math.atan2(v.x, v.z))) || 1, ax = (this.x - v.x) / (dv + 0.01), az = (this.z - v.z) / (dv + 0.01);
+      this.run(s, dt, this.x + (ax * (1 - k) + (this.z / r * side - this.x / r * 0.5) * k) * 6, this.z + (az * (1 - k) + (-this.x / r * side - this.z / r * 0.5) * k) * 6, 12.5);
+      if (this.t > 1 && dv > 9) { this.go('home'); this.cool = 4; } return;
+    }
     if (swat && play && d < 2.1 && c.y < 2.4 && this.st !== 'happy') { this.go('happy'); this.cool = 5; s.emit('boop', { th: this.th, r: this.r, y: 1.9 }); if (!this.boops++) s.gain(40, this.th, 1.9, 'dog'); return; }
     if (this.st === 'sit' || this.st === 'home') {
       if (this.st === 'home') { if (this.run(s, dt, this.hx, this.hz, 4.2) < 0.3 || this.t > 9) this.go('sit'); } else { stop(); if (this.awake > 0.3) face(4); }

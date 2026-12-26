@@ -69,7 +69,7 @@ export function makePals(sim, def, treeGroup, room) {
       dog.head.rotation.set(dog.low * 0.35 + dog.sit * 0.42 + dog.up * 0.45 - bark * 0.4 + (st === 'happy' ? Math.sin(t * 11) * 0.09 : 0), 0, st === 'happy' ? Math.sin(t * 3) * 0.22 : sleepy ? 0 : Math.sin(t * 0.7) * 0.07); dog.head.position.y = 0.72 - dog.low * 0.3;
       dog.jaw.rotation.x = 0.08 + bark * 0.75 + (run > 0.4 || st === 'happy' ? 0.3 + Math.sin(t * 13) * 0.08 : 0);
       dog.legs.forEach((l, i) => { const front = i < 2; l.rotation.x = Math.sin(step + (front ? 0 : PI * 0.8) + (i & 1 ? 0.4 : 0)) * 0.95 * run + (front ? dog.sit * 0.5 - dog.low * 1.35 - dog.up * 0.5 : -dog.sit * 0.85 + dog.low * 1.3 + dog.up * 0.95); l.scale.y = front ? 1 : 1 - dog.sit * 0.45; });
-      const wag = st === 'happy' ? 17 : st === 'sit' && !sleepy ? 5 : st === 'chase' ? 11 : 0; dog.tail.rotation.set(-0.35 - run * 0.5, 0, wag ? Math.sin(t * wag) * 0.55 : 0); dog.ears.forEach((e, i) => { const s = i ? 1 : -1; e.rotation.z = s * (0.1 + hop * 3.2 + bark * 0.5); e.rotation.x = -run * 0.35; });
+      const wag = st === 'happy' ? 17 : st === 'sit' && !sleepy ? 5 : st === 'chase' ? 11 : 0; dog.tail.rotation.set(st === 'flee' ? -2.3 : -0.35 - run * 0.5, 0, wag ? Math.sin(t * wag) * 0.55 : 0); dog.ears.forEach((e, i) => { const s = i ? 1 : -1; e.rotation.z = s * (0.1 + hop * 3.2 + bark * 0.5); e.rotation.x = -run * 0.35; });
     },
     dispose() { m?.root.removeFromParent(); dog?.root.removeFromParent(); },
   };
